@@ -18,25 +18,24 @@
   button { font: inherit; color: inherit; }
 }
 
-/* ── Frame: sidebar, main and rail, and how they fold ──── */
+/* ── Frame: the sidebar and the content panel, and how they fold ──── */
+/* DD-039: the frame is the darkest level, and the content sits on a panel inset 8px (App.tsx).
+   There is no rail: what the 1.x rail held is the Activity view. */
 .pm-app {
   display: grid;
-  grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--rail-w);
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   height: 100vh;
   overflow: hidden;
 }
-.pm-app.pm-no-rail { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
 
-/* The rail goes first, then the sidebar. These rules are unlayered, so they win over the
-   utilities on the same elements. */
+/* These rules are unlayered, so they win over the utilities on the same elements. */
 @media (max-width: 1100px) {
-  .pm-app, .pm-app.pm-no-rail { grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
-  .pm-rail { display: none; }
   .pm-pcols { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 720px) {
-  .pm-app, .pm-app.pm-no-rail { grid-template-columns: minmax(0, 1fr); }
+  .pm-app { grid-template-columns: minmax(0, 1fr); }
   .pm-sidebar { display: none; }
+  .pm-panel { margin-left: var(--panel-inset); }
   .pm-pcols { grid-template-columns: 1fr; }
   .pm-topbar { padding: 0 12px; }
   .pm-topbar-sub, .pm-readonly { display: none; }
@@ -66,7 +65,7 @@
   color: #a5b4fc; /* BOB GAP: inline code's light indigo has no Bob colour (indigo 10 is #9aa1f0). */
 }
 .md pre { background: var(--bg-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius); padding: 12px 14px; overflow-x: auto; margin: 0 0 12px; }
-/* BOB GAP: no style for a block of code. text-note (11.5px, 1.5) is the nearest; it was 1.6. */
+/* BOB GAP: no style for a block of code. text-note (12px, 1.5) is the nearest; it was 1.6. */
 .md pre code { @apply text-note; background: transparent; border: 0; padding: 0; color: var(--text-reading); }
 .md blockquote { border-left: 3px solid var(--indigo-9); background: var(--bg-accent-tint); border-radius: 0 var(--radius) var(--radius) 0; padding: 10px 14px; margin: 0 0 12px; }
 .md table { @apply text-body; border-collapse: collapse; margin: 0 0 12px; width: 100%; }
@@ -77,8 +76,9 @@
 .md img { max-width: 100%; border-radius: var(--radius); }
 .md-figure { margin: 0 0 12px; }
 .md-figure figcaption { @apply text-caption; color: var(--text-muted); margin-top: 4px; }
-.md-entity-ref { @apply font-mono text-caption; color: var(--text-blue); cursor: pointer; }
-.md-entity-ref:hover { text-decoration: underline; }
+.md-entity-ref { @apply font-mono text-id; color: var(--text-secondary); text-decoration: underline dotted var(--text-faint); text-underline-offset: 3px; cursor: pointer; }
+/* DD-039: a key is grey, like every id; the dotted line marks it as a link. */
+.md-entity-ref:hover { color: var(--text-primary); text-decoration-style: solid; }
 .md-term { color: var(--text-blue); border-bottom: 1px dotted currentColor; cursor: pointer; }
 .md-term:hover { border-bottom-style: solid; }
 .md-term-ambiguous { color: var(--text-yellow); border-bottom: 1px dashed currentColor; cursor: help; }

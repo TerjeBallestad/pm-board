@@ -3,14 +3,14 @@ import { ListRow, SectionLabel } from '@terjeballestad/bob';
 import { api, type BoardSummary } from './api';
 import { BoardProvider } from './BoardContext';
 import { Detail } from './components/Detail';
-import { Rail, Sidebar, Topbar, VIEWS, type ViewName } from './components/Frame';
+import { Sidebar, Topbar, VIEWS, type ViewName } from './components/Frame';
 import { QuickOpen } from './components/QuickOpen';
 import { navigate, useLocation } from './router';
 import { emptyInline, monoDim } from './classes';
 import { notify } from './toast';
 import { useBoard, useTermIndex } from './useBoard';
 import { ProjectView } from './views/Project';
-import { ArchiveView, DecisionsView, DocumentsView, GlossaryView, InboxView, PlansView, TicketsView } from './views/Lists';
+import { ActivityView, ArchiveView, DecisionsView, DocumentsView, GlossaryView, InboxView, PlansView, TicketsView } from './views/Lists';
 
 const home = 'mx-auto my-15 max-w-[720px] px-4';
 const error_ = 'p-10 text-danger';
@@ -19,7 +19,7 @@ const VIEW_NAMES = new Set<string>(VIEWS.map((v) => v.view));
 
 /**
  * Routes: /                         every board
- *         /<board>/<view>           tickets, inbox, documents, plans, decisions, glossary, archive
+ *         /<board>/<view>           tickets, inbox, documents, plans, decisions, glossary, archive, activity
  *         /<board>/project/<id>     a project, ?mode=board for its kanban
  *         ...?open=<key>            a record's detail panel over any of these
  */
@@ -133,23 +133,23 @@ function BoardPage({
         return <GlossaryView />;
       case 'archive':
         return <ArchiveView />;
+      case 'activity':
+        return <ActivityView />;
       default:
         return <TicketsView />;
     }
   })();
-  const withRail = view !== 'decisions' && view !== 'documents';
-
   return (
     <BoardProvider board={state.board} terms={terms} live={state.live} toast={notify}>
-      <div className={`pm-app${withRail ? '' : ' pm-no-rail'}`}>
+      {/* DD-039: the frame is the darkest level; the content sits on a panel inset 8px, radius 12. */}
+      <div className="pm-app surface-app">
         <Sidebar view={view} projectId={projectId} onQuickOpen={() => setQuickOpen(true)} />
-        <main className="flex min-h-0 min-w-0 flex-col">
+        <main className="pm-panel surface-panel my-(--panel-inset) mr-(--panel-inset) flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl">
           <Topbar view={view} projectId={projectId} mode={mode} />
           <div className="pm-content flex-1 overflow-auto px-4 pt-4.5 pb-10">{main}</div>
         </main>
-        {withRail && <Rail />}
       </div>
-      {openId && <Detail id={openId} />}
+      <Detail id={openId} />
       {quickOpen && <QuickOpen onClose={() => setQuickOpen(false)} />}
     </BoardProvider>
   );

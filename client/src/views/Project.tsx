@@ -5,10 +5,8 @@ import { useBoardCtx } from '../BoardContext';
 import {
   byId,
   computeProjects,
-  DESIGN_COLOR,
   displayTitle,
   isHitl,
-  kindColor,
   matchesSearch,
   projectProgress,
   splitByFrontier,
@@ -16,15 +14,18 @@ import {
   ticketKind,
   unresolvedBlockers,
 } from '../model';
-import { age, cardId, cardKind, check, cx, empty, emptyInline, hint, monoDim, pcard, pcardTop, waitChip } from '../classes';
+import { cardButton, cx, doneItem, empty, emptyInline, hint, monoDim, waitChip } from '../classes';
+import { itemKind } from '../components/kinds';
+import { TicketCard } from '../components/TicketCard';
 import { shortTime } from '../time';
 import { TicketsView } from './Lists';
 
 const STRIP_CAP = 4;
 const execStrip = 'pm-exec-strip mb-2.5 flex flex-wrap items-center gap-2';
-const execLabel = 'w-22.5 text-label text-muted uppercase';
-const exec = 'inline-flex max-w-[420px] cursor-pointer items-center gap-2 rounded-md border border-strong bg-card px-2.5 py-1.25 hover:border-indigo-9';
-const execId = 'shrink-0 font-mono text-tiny text-green';
+const execLabel = 'w-22.5 text-label text-muted';
+// DD-039: a card's edge is Bob's shadow, and hover changes the fill, not the border.
+const exec = cx('inline-flex h-(--control-md) max-w-[420px] cursor-pointer items-center gap-2 border-0 px-2.5', cardButton);
+const execId = 'shrink-0 font-mono text-id text-muted';
 const execTitle = 'truncate text-body';
 const pcardFoot = 'mt-2 flex flex-wrap items-center gap-1.5';
 
@@ -81,8 +82,8 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
         <div className={execStrip}>
           <span className={execLabel}>Documents</span>
           {cap(designs).map((d) => (
-            <button key={d.id} className={cx(exec, d.stage === 'done' && 'opacity-55')} onClick={() => open(d.id)}>
-              <span className={execId} style={{ color: DESIGN_COLOR }}>{d.id}</span>
+            <button key={d.id} className={cx(exec, d.stage === 'done' && doneItem)} onClick={() => open(d.id)}>
+              <span className={execId}>{d.id}</span>
               <span className={execTitle}>{displayTitle(d)}</span>
             </button>
           ))}
@@ -95,7 +96,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
           {cap(plans).map((pl) => {
             const prog = taskProgress(pl);
             return (
-              <button key={pl.id} className={cx(exec, pl.stage === 'done' && 'opacity-55')} onClick={() => open(pl.id)}>
+              <button key={pl.id} className={cx(exec, pl.stage === 'done' && doneItem)} onClick={() => open(pl.id)}>
                 <span className={execId}>{pl.id}</span>
                 <span className={execTitle}>{displayTitle(pl)}</span>
                 <ProgressBar value={prog.done} max={Math.max(prog.total, 1)} width={40} height={3} color="var(--bg-green)" />
@@ -109,55 +110,39 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
         </div>
       )}
       <div className="pm-pcols mt-2 grid grid-cols-[1fr_1fr_0.9fr] gap-4">
-        <Column title="Frontier" count={frontier.length} hint="unblocked · unclaimed" dot={<StatusDot state="outline" color="var(--bg-accent)" size={9} />}>
+        <Column title="Frontier" count={frontier.length} hint="unblocked · unclaimed" dot={<StatusDot state="outline" color="var(--text-muted)" size={9} />}>
           {frontier.map((t) => (
             <Frontier key={t.id} t={t} />
           ))}
           {frontier.length === 0 && <div className={emptyInline}>Nothing on the frontier — resolve a blocker or pull a ticket in.</div>}
           {hitl.length >= 2 && (
-            <div className="rounded-md border border-dashed border-strong px-2.5 py-2 text-caption text-secondary">
+            <div className="rounded-sm border border-dashed border-strong px-2.5 py-2 text-caption text-secondary">
               Pacing: <strong>one judgment ticket per session</strong> — {hitl.map((t) => t.id).join(' and ')} all need you; don't batch them.
             </div>
           )}
         </Column>
-        <Column title="Blocked" count={blocked.length} hint="behind the fog" dim dot={<StatusDot state="dashed" color="var(--gray-23)" size={9} />}>
-          {blocked.map((t) => {
-            const kind = ticketKind(t);
-            return (
-              <div key={t.id} className={cx(pcard, 'bg-card')} onClick={() => open(t.id)}>
-                <div className={pcardTop}>
-                  <span className={cardId} style={{ color: kindColor(kind) }}>{t.id}</span>
-                  {kind && <span className={cardKind} style={{ color: kindColor(kind) }}>{kind}</span>}
-                </div>
-                <div className="text-subhead">{displayTitle(t)}</div>
-                <div className={pcardFoot}>
-                  <span className={hint}>waits on</span>
-                  {unresolvedBlockers(t, index).map((b) => {
-                    const c = kindColor(ticketKind(index.get(b)));
-                    return (
-                      <span key={b} className={waitChip} style={{ color: c, background: `${c}14` }}>
-                        {b}
-                      </span>
-                    );
-                  })}
-                </div>
+        <Column title="Blocked" count={blocked.length} hint="behind the fog" dim dot={<StatusDot state="dashed" color="var(--text-muted)" size={9} />}>
+          {blocked.map((t) => (
+            <TicketCard key={t.id} id={t.id} kind={itemKind(t)} label={ticketKind(t)} title={displayTitle(t)} onClick={() => open(t.id)}>
+              <div className={pcardFoot}>
+                <span className={hint}>waits on</span>
+                {unresolvedBlockers(t, index).map((b) => (
+                  <span key={b} className={waitChip}>
+                    {b}
+                  </span>
+                ))}
               </div>
-            );
-          })}
+            </TicketCard>
+          ))}
           {blocked.length === 0 && <div className={emptyInline}>No blocked tickets.</div>}
         </Column>
-        <Column title="Resolved" count={resolved.length} dim dot={<StatusDot state="solid" color="var(--bg-accent)" size={9} />}>
+        <Column title="Resolved" count={resolved.length} dim dot={<StatusDot state="solid" color="var(--text-muted)" size={9} />}>
           {resolved.slice(0, 8).map((t) => {
             const last = (t.comments || []).at(-1);
             return (
-              <div key={t.id} className={cx(pcard, 'bg-card-dim')} onClick={() => open(t.id)}>
-                <div className={pcardTop}>
-                  <span className={cardId} style={{ color: kindColor(ticketKind(t)) }}>{t.id}</span>
-                  <span className={check}>✓</span>
-                </div>
-                <div className="text-item text-secondary">{displayTitle(t)}</div>
+              <TicketCard key={t.id} id={t.id} kind={itemKind(t)} label="✓" title={displayTitle(t)} done onClick={() => open(t.id)}>
                 {last && <div className="mt-1.5 text-note text-muted">→ {last.text.split('\n')[0].slice(0, 110)}</div>}
-              </div>
+              </TicketCard>
             );
           })}
           {resolved.length > 8 && <div className="px-2.5 py-1 text-caption text-muted">+ {resolved.length - 8} more</div>}
@@ -199,25 +184,18 @@ function Column({
 function Frontier({ t }: { t: Item }) {
   const { open } = useBoardCtx();
   const kind = ticketKind(t);
-  const color = kindColor(kind);
   const claim = t.assignee ? (
     <span className="font-mono text-tiny text-gold" title={`claimed ${t.assignedAt || ''}`}>
       ⚑ {t.assignee}
     </span>
   ) : isHitl(kind) ? (
-    <span className={hint} style={{ color }}>needs a session</span>
+    <span className="text-caption text-secondary">needs a session</span>
   ) : (
     <span className={hint}>{t.stage}</span>
   );
   return (
-    <div className={cx(pcard, 'bg-card')} style={{ borderColor: `${color}55` }} onClick={() => open(t.id)}>
-      <div className={pcardTop}>
-        <span className={cardId} style={{ color }}>{t.id}</span>
-        {kind && <span className={cardKind} style={{ color }}>{kind}</span>}
-        <span className={age}>{shortTime(t.updatedAt || t.createdAt)}</span>
-      </div>
-      <div className="text-subhead">{displayTitle(t)}</div>
+    <TicketCard id={t.id} kind={itemKind(t)} label={kind} title={displayTitle(t)} age={shortTime(t.updatedAt || t.createdAt)} onClick={() => open(t.id)}>
       <div className={pcardFoot}>{claim}</div>
-    </div>
+    </TicketCard>
   );
 }

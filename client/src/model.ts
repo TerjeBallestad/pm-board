@@ -6,17 +6,7 @@ import type { BoardConfig, Comment, Design, Item, Plan, Sprint } from './api';
 export const KINDS = ['research', 'probe', 'grill', 'task', 'gap'] as const;
 export type Kind = (typeof KINDS)[number];
 
-export const KIND_COLORS: Record<Kind, string> = {
-  research: '#52a9ff',
-  probe: '#c084fc',
-  grill: '#f0883e',
-  task: '#46c288',
-  gap: '#e2c541',
-};
-export const DESIGN_COLOR = '#7b83eb';
-export const PLAN_COLOR = '#46c288';
-export const DECISION_COLOR = '#52a9ff';
-export const NEUTRAL = '#9b9fad';
+// The kinds' colours are in components/kinds.tsx: DD-039 shows them only as a small mark.
 
 const HITL: ReadonlySet<string> = new Set(['grill', 'probe']);
 
@@ -35,10 +25,6 @@ export function ticketKind(item?: Item | null): Kind | null {
   if (item.type === 'gap') return 'gap';
   const m = /^\[(research|probe|grill|task)\]\s*/i.exec(item.title || '');
   return m ? (m[1].toLowerCase() as Kind) : null;
-}
-
-export function kindColor(kind: Kind | null | undefined): string {
-  return (kind && KIND_COLORS[kind]) || NEUTRAL;
 }
 
 export function isHitl(kind: Kind | null): boolean {
@@ -168,20 +154,6 @@ export function findEntity(b: Board, id: string): { kind: EntityKind; entity: It
   return null;
 }
 
-/** The colour of a key wherever it appears: its kind for tickets, else by record type. */
-export function refColor(b: Board, id: string): string {
-  const f = findEntity(b, id);
-  if (!f) return NEUTRAL;
-  if (f.kind === 'item') {
-    const item = f.entity as Item;
-    if (item.type === 'decision') return DECISION_COLOR;
-    return kindColor(ticketKind(item));
-  }
-  if (f.kind === 'design') return DESIGN_COLOR;
-  if (f.kind === 'plan') return PLAN_COLOR;
-  return DESIGN_COLOR;
-}
-
 /** The copy-to-start command from the board's config ({id}/{title} templates), or null. */
 export function startCommand(config: BoardConfig, entity: { id: string; title?: string; name?: string }, type: EntityKind): string | null {
   const cmds = config.commands || {};
@@ -248,7 +220,6 @@ export function collectActivity(b: Board): ActivityEvent[] {
 export interface NeedsYou {
   label: string;
   refId: string;
-  color: string;
 }
 
 export function collectNeedsYou(b: Board): NeedsYou[] {
@@ -259,13 +230,13 @@ export function collectNeedsYou(b: Board): NeedsYou[] {
     const kind = ticketKind(t);
     if (!isHitl(kind)) continue;
     if (unresolvedBlockers(t, index).length > 0) continue;
-    needs.push({ label: `${kind === 'grill' ? 'Grill' : 'Probe'} session on`, refId: t.id, color: kindColor(kind) });
+    needs.push({ label: `${kind === 'grill' ? 'Grill' : 'Probe'} session on`, refId: t.id });
   }
   for (const p of b.plans) {
     if (p.stage === 'done') continue;
     for (const t of p.tasks || []) {
       if (t.status === 'in_progress' && /terje|feel.?gate|play session/i.test(`${t.verification || ''} ${t.title || ''}`)) {
-        needs.push({ label: 'Feel-gate on', refId: p.id, color: PLAN_COLOR });
+        needs.push({ label: 'Feel-gate on', refId: p.id });
         break;
       }
     }
@@ -275,7 +246,7 @@ export function collectNeedsYou(b: Board): NeedsYou[] {
     const last = (t.comments || []).at(-1);
     if (!last) continue;
     if (authorAvatar(last.author).tone !== 'gold' && /ruling|options for|awaiting|needs terje/i.test(`${t.title} ${last.text || ''}`)) {
-      needs.push({ label: 'Ruling on', refId: t.id, color: '#e6e7ec' });
+      needs.push({ label: 'Ruling on', refId: t.id });
     }
   }
   const seen = new Set<string>();

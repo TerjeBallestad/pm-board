@@ -7,7 +7,7 @@ export const cx = (...xs: (string | false | null | undefined)[]) => xs.filter(Bo
 /** Grey meta in mono: a count, a key in a list, progress. */
 export const monoDim = 'font-mono text-tiny text-muted';
 /** A short age at the end of a row. */
-export const age = 'ml-auto shrink-0 font-mono text-tiny text-faint';
+export const age = 'ml-auto shrink-0 font-mono text-tiny text-muted';
 /** Mono meta: a time, a sub line, a "not found" line. */
 export const dimText = 'font-mono text-caption text-muted';
 /** A one-line hint. */
@@ -20,29 +20,27 @@ export const empty = 'px-5 py-15 text-center text-base text-muted';
 export const check = 'text-body text-green';
 /** A row or card that opens a record: no button chrome. */
 export const plainButton = 'cursor-pointer border-0 bg-transparent text-left';
-/** A record key as a small tinted chip; the caller sets its colour. */
-export const waitChip = 'cursor-pointer rounded-kbd border-0 px-1.5 py-px font-mono text-tiny';
+/** A record key as a small grey chip (DD-039: ids are grey). */
+export const waitChip = 'cursor-pointer rounded-kbd border-0 bg-fill px-1.5 py-px font-mono text-tiny text-secondary';
 /** An outlined mono chip: a related key, an alias, a refinement count. */
 export const chip = 'cursor-pointer rounded-chip border border-strong bg-transparent px-2 py-px font-mono text-caption text-secondary';
-/** A ticket key on a card or a map row; the caller sets its colour. */
-export const cardId = 'font-mono text-id';
-/** A kind tag on a card (task, grill, ...); the caller sets its colour. */
-export const cardKind = 'text-micro uppercase';
-/** A card on the project map. */
-export const pcard = 'cursor-pointer rounded-lg border border-subtle px-3 py-2.75 hover:bg-card-hover';
-/** The id, kind and age line at the top of a card. */
-export const pcardTop = 'mb-1.25 flex items-center gap-2';
+/** A record key in a row: grey mono (DD-039). */
+export const cardId = 'font-mono text-id text-muted';
 /** A decision or term key. */
-export const ddId = 'shrink-0 font-mono text-caption text-blue';
+export const ddId = 'shrink-0 font-mono text-id text-muted';
 /** The id and title line of a featured decision or a term. */
 export const ddHead = 'mb-1.5 flex flex-wrap items-baseline gap-2.5';
-/** A featured decision or a glossary term. */
-export const featured = 'mb-2.5 cursor-pointer rounded-lg border border-subtle bg-card px-4 py-3.5';
+/** A featured decision or a glossary term: on Bob's Card, with room for its body. */
+export const featured = 'mb-2.5 px-4 py-3.5';
 /** A decision or term title in a card. */
 export const featuredTitle = 'text-title';
 /** A list of files in mono. */
 export const files = 'pl-4.5 font-mono text-caption text-secondary';
 /** A section in the detail panel. */
 export const section = 'mt-4.5';
-/** A row that turns lighter under the pointer. */
-export const hoverRow = 'rounded-md hover:bg-card-hover';
+/** A row on the panel that takes the panel's hover fill under the pointer (DD-039: fill, not border). */
+export const hoverRow = 'rounded-sm hover:bg-panel-hover';
+/** A small card-like button on the panel: Bob's card edge, hover appears at once and fades out in 150ms. */
+export const cardButton = 'rounded-sm bg-card shadow-card transition-colors duration-(--dur) hover:bg-card-hover hover:duration-0';
+/** A done item: 50% opacity, full under the pointer (DD-039). */
+export const doneItem = 'opacity-50 hover:opacity-100';

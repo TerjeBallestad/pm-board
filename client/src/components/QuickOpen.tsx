@@ -61,7 +61,11 @@ export function QuickOpen({ onClose }: { onClose: () => void }) {
   };
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-scrim pt-[12vh]" onClick={onClose}>
-      <div className="w-[min(620px,calc(100vw-32px))] overflow-hidden rounded-xl border border-strong bg-modal shadow-modal" onClick={(e) => e.stopPropagation()}>
+      {/* A floating surface (DD-039): fades in over 150ms from 98% scale, at once with reduced motion. */}
+      <div
+        className="pm-qo surface-floating w-[min(620px,calc(100vw-32px))] overflow-hidden rounded-xl border border-strong shadow-floating motion-safe:animate-modal-in"
+        onClick={(e) => e.stopPropagation()}
+      >
         <input
           autoFocus
           className="pm-qo-input w-full border-0 border-b border-subtle bg-transparent px-4 py-3.5 text-base text-primary outline-none"
@@ -78,9 +82,9 @@ export function QuickOpen({ onClose }: { onClose: () => void }) {
         <div className="max-h-[50vh] overflow-y-auto p-1.5" ref={list}>
           {results.length === 0 && <div className={emptyInline}>No matches</div>}
           {results.map((c, i) => (
-            <button key={`${c.kind}:${c.id}`} data-selected={i === sel} className={cx('pm-qo-row flex w-full cursor-pointer items-center gap-3 rounded-md border-0 px-2.5 py-1.75 text-left', i === sel ? 'bg-card-hover' : 'bg-transparent')} onMouseEnter={() => setSel(i)} onClick={() => choose(c)}>
-              <span className="w-23 shrink-0 font-mono text-caption text-accent">{c.id}</span>
-              <span className="min-w-0 flex-1 truncate text-base">{c.title}</span>
+            <button key={`${c.kind}:${c.id}`} data-selected={i === sel} className={cx('pm-qo-row flex min-h-(--control-md) w-full cursor-pointer items-center gap-3 rounded-sm border-0 px-2.5 text-left', i === sel ? 'bg-selected' : 'bg-transparent')} onMouseEnter={() => setSel(i)} onClick={() => choose(c)}>
+              <span className="w-23 shrink-0 font-mono text-id text-muted">{c.id}</span>
+              <span className="min-w-0 flex-1 truncate text-item">{c.title}</span>
               <span className="text-tiny text-muted">{c.label}</span>
             </button>
           ))}

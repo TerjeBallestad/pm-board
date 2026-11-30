@@ -65,7 +65,7 @@ test('no element in any view has two text styles, or a type class next to one', 
   await go(`${B}/tickets`, '.pm-kanban');
   await count('kanban column titles', '.pm-column-title.text-heading');
   await count('sidebar project progress', '.pm-projects .font-mono.text-tiny');
-  await count('rail activity', '.pm-rail .text-note');
+  await count('kanban card titles', '.pm-column .pm-card-title.text-item');
   await visit('tickets');
   for (const [view, ready] of [
     ['inbox', 'text=SB-001'],
@@ -78,13 +78,17 @@ test('no element in any view has two text styles, or a type class next to one', 
     await visit(view);
   }
   await count('glossary term titles', '.text-title');
+  // Bob 2.0: what the 1.x rail showed is the Activity view (DD-039).
+  await go(`${B}/activity`, '.pm-activity .list-row');
+  await count('activity rows', '.pm-activity .list-row-title');
+  await visit('activity');
   await go(`${B}/archive`, 'text=An old ticket');
   await page.getByText('An old ticket').click();
   await expect(page.getByText('Old body text.')).toBeVisible();
   await visit('archive, a row open');
 
   await go(`${B}/project/SPRINT-001`, '.pm-strip');
-  await count('project map card titles', '.pm-pcol .text-subhead');
+  await count('project map card titles', '.pm-pcol .pm-card-title.text-item');
   await count('project map labels', '.pm-exec-strip .text-label');
   await visit('project map');
   await go(`${B}/project/SPRINT-001?mode=board`, '.pm-kanban');
@@ -106,7 +110,7 @@ test('no element in any view has two text styles, or a type class next to one', 
   await expect(page.locator('.pm-column').getByText('SB-001').first()).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('.pm-qo-input').fill('wid');
-  await count('quick open rows', '.pm-qo-row');
+  await count('quick open rows', '.pm-qo-row .text-item');
   await visit('quick open');
 
   await go('/no-such-board/tickets', 'text=There is no board called');

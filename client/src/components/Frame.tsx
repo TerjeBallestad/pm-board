@@ -1,37 +1,27 @@
-import { Avatar, Kbd, NavRow, SearchInput, SectionLabel, SegToggle, StatusDot } from '@terjeballestad/bob';
+import { Kbd, NavRow, SearchInput, SectionLabel, SegToggle, StatusDot } from '@terjeballestad/bob';
 import { useBoardCtx } from '../BoardContext';
-import {
-  authorAvatar,
-  collectActivity,
-  collectNeedsYou,
-  computeProjects,
-  isResolvedStage,
-  isTicket,
-  KINDS,
-  kindColor,
-  navCounts,
-  projectProgress,
-  refColor,
-  ticketKind,
-} from '../model';
-import { cx, emptyInline, hoverRow, monoDim, plainButton } from '../classes';
+import { collectNeedsYou, computeProjects, isResolvedStage, isTicket, KINDS, navCounts, projectProgress, ticketKind } from '../model';
+import { cx, monoDim } from '../classes';
 import { navigate } from '../router';
-import { relativeTime } from '../time';
+import { KIND_COLOR } from './kinds';
 
+// DD-039: view dots are grey; the sidebar's only colour is the kind dots.
 export const VIEWS = [
-  { view: 'inbox', label: 'Inbox', dot: 'dashed' as const, color: 'var(--gray-23)' },
-  { view: 'tickets', label: 'Tickets', dot: 'solid' as const, color: 'var(--gray-23)' },
-  { view: 'documents', label: 'Documents', dot: 'solid' as const, color: 'var(--bg-accent)' },
-  { view: 'plans', label: 'Plans', dot: 'solid' as const, color: 'var(--bg-green)' },
-  { view: 'decisions', label: 'Decisions', dot: 'solid' as const, color: 'var(--blue-9)' },
-  { view: 'glossary', label: 'Glossary', dot: 'solid' as const, color: 'var(--bg-green)' },
-  { view: 'archive', label: 'Archive', dot: 'solid' as const, color: 'var(--gray-22)' },
+  { view: 'inbox', label: 'Inbox', dot: 'dashed' as const },
+  { view: 'tickets', label: 'Tickets', dot: 'solid' as const },
+  { view: 'documents', label: 'Documents', dot: 'solid' as const },
+  { view: 'plans', label: 'Plans', dot: 'solid' as const },
+  { view: 'decisions', label: 'Decisions', dot: 'solid' as const },
+  { view: 'glossary', label: 'Glossary', dot: 'solid' as const },
+  { view: 'archive', label: 'Archive', dot: 'solid' as const },
+  // What the 1.x rail held: what needs you, and the activity (DD-039 has no rail that stays open).
+  { view: 'activity', label: 'Activity', dot: 'outline' as const },
 ];
 export type ViewName = (typeof VIEWS)[number]['view'] | 'project';
 
 export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; projectId?: string; onQuickOpen: () => void }) {
   const { board, kinds, toggleKind, live } = useBoardCtx();
-  const counts = navCounts(board) as Record<string, number>;
+  const counts = { ...navCounts(board), activity: collectNeedsYou(board).length || null } as Record<string, number | null>;
   const go = (v: string) => navigate(`/${board.slug}/${v}`);
 
   const projects = computeProjects(board).filter((p) => {
@@ -44,17 +34,18 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
   const open = board.items.filter((i) => isTicket(i, board.config) && !isResolvedStage(i.stage));
 
   return (
-    <aside className="pm-sidebar flex flex-col gap-0.5 overflow-y-auto border-r border-subtle bg-sidebar px-2.5 py-3.5">
+    // The sidebar sits on the frame, with no divider to the content panel (DD-039).
+    <aside className="pm-sidebar flex flex-col gap-0.5 overflow-y-auto px-2.5 py-3.5">
       <div className="flex items-center gap-2 px-1.5 pt-0.5 pb-2.5">
         <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.25 border-0 bg-transparent p-0 text-left" onClick={() => navigate('/')} title="All boards">
           <span className="size-4.5 shrink-0 rounded-chip bg-linear-135/srgb from-indigo-9 to-purple-9" />
           <span className="truncate text-heading">{board.config.name || board.slug}</span>
         </button>
         <span data-live={live} title={live ? 'Live: changes appear as they happen' : 'Not connected: reload to see changes'}>
-          <StatusDot state={live ? 'live' : 'outline'} color={live ? 'var(--bg-green)' : 'var(--gray-22)'} size={7} />
+          <StatusDot state={live ? 'live' : 'outline'} color={live ? 'var(--bg-green)' : 'var(--text-muted)'} size={7} />
         </span>
       </div>
-      <button className="mx-1 mb-3 flex cursor-pointer items-center justify-between rounded-md border border-input bg-input px-2.5 py-1.5 text-body text-muted" onClick={onQuickOpen}>
+      <button className="mx-1 mb-3 flex h-(--control-sm) cursor-pointer items-center justify-between rounded-md border border-input bg-input px-2.5 text-body text-muted hover:bg-app-hover hover:text-primary" onClick={onQuickOpen}>
         <span>Search</span>
         <Kbd>⌘K</Kbd>
       </button>
@@ -65,7 +56,7 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
             label={v.label}
             count={v.view in counts ? counts[v.view] : null}
             active={view === v.view}
-            dot={<StatusDot state={v.dot} color={v.color} size={7} square />}
+            dot={<StatusDot state={v.dot} color="var(--text-muted)" size={7} square />}
             onClick={() => go(v.view)}
           />
         ))}
@@ -86,7 +77,7 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
                 </span>
               }
               active={active}
-              dot={<StatusDot state={done ? 'solid' : 'live'} color={done ? 'var(--gray-22)' : active ? 'var(--bg-accent)' : 'var(--bg-green)'} size={7} />}
+              dot={<StatusDot state={done ? 'solid' : 'outline'} color="var(--text-muted)" size={7} />}
               count={null}
               onClick={() => navigate(`/${board.slug}/project/${p.id}`)}
             />
@@ -103,7 +94,7 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
             label={k}
             count={open.filter((i) => ticketKind(i) === k).length}
             active={kinds.has(k)}
-            dot={<StatusDot state="solid" color={kindColor(k)} size={7} />}
+            dot={<StatusDot state="solid" color={KIND_COLOR[k]} size={7} />}
             onClick={() => toggleKind(k)}
           />
         ))}
@@ -120,6 +111,7 @@ const TITLES: Record<string, string> = {
   decisions: 'Decisions',
   glossary: 'Glossary',
   archive: 'Archive',
+  activity: 'Activity',
 };
 
 export function Topbar({
@@ -153,6 +145,7 @@ export function Topbar({
       plans: `${counts.plans} in flight`,
       decisions: `${counts.decisions} · newest carry the weight`,
       glossary: `${counts.glossary} · one word, one meaning`,
+      activity: `${collectNeedsYou(board).length} need you`,
     };
     left = (
       <>
@@ -162,7 +155,7 @@ export function Topbar({
     );
   }
   return (
-    <header className="pm-topbar flex h-(--topbar-h) shrink-0 items-center gap-3 border-b border-subtle px-4.5">
+    <header className="pm-topbar flex h-(--topbar-h) shrink-0 items-center gap-3 border-b border-subtle px-4">
       {left}
       <div className="ml-auto flex items-center gap-2.5">
         {view === 'project' && projectId && (
@@ -181,44 +174,5 @@ export function Topbar({
         </span>
       </div>
     </header>
-  );
-}
-
-export function Rail() {
-  const { board, open } = useBoardCtx();
-  const needs = collectNeedsYou(board);
-  const events = collectActivity(board);
-  return (
-    <aside className="pm-rail overflow-y-auto border-l border-subtle bg-rail px-4 py-3.5">
-      {needs.length > 0 && (
-        <div className="mb-4.5 rounded-lg border border-orange-9/35 bg-orange-9/6 px-3 pt-3 pb-2">
-          <div className="mb-1.5 text-label text-orange uppercase">Needs you · {needs.length}</div>
-          {needs.map((n) => (
-            <button key={n.refId} className={cx(plainButton, 'block w-full py-1 text-body')} onClick={() => open(n.refId)}>
-              {n.label} <span className="font-mono text-id" style={{ color: n.color }}>{n.refId}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <SectionLabel>Activity</SectionLabel>
-      <div className="mt-1.5 flex flex-col gap-1">
-        {events.length === 0 && <div className={emptyInline}>No activity yet.</div>}
-        {events.map((ev, i) => {
-          const av = authorAvatar(ev.author);
-          return (
-            <button key={i} className={cx(plainButton, hoverRow, 'flex gap-2.25 px-1 py-1.75')} onClick={() => open(ev.refId)}>
-              <Avatar initials={av.initial} tone={av.tone} size={18} />
-              <div className="min-w-0">
-                <div className="text-caption text-secondary">
-                  <strong className="text-primary">{ev.author}</strong> {ev.verb} <span className="font-mono" style={{ color: refColor(board, ev.refId) }}>{ev.refId}</span>
-                </div>
-                <div className="line-clamp-2 text-note text-muted">{ev.text}</div>
-                <div className="mt-0.5 font-mono text-tiny text-faint">{relativeTime(ev.when)}</div>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    </aside>
   );
 }

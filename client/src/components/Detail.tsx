@@ -5,14 +5,9 @@ import {
   authorAvatar,
   byId,
   computeProjects,
-  DECISION_COLOR,
-  DESIGN_COLOR,
   displayTitle,
   findEntity,
   isResolvedStage,
-  kindColor,
-  NEUTRAL,
-  PLAN_COLOR,
   projectProgress,
   splitByFrontier,
   startCommand,
@@ -21,7 +16,8 @@ import {
   type EntityKind,
 } from '../model';
 import { Avatar, Button, Chip, SectionLabel, StatusDot } from '@terjeballestad/bob';
-import { cardId, check, cx, dimText, emptyInline, files, hoverRow, monoDim, plainButton, section, waitChip } from '../classes';
+import { cardId, check, cx, dimText, doneItem, emptyInline, files, hoverRow, monoDim, plainButton, section, waitChip } from '../classes';
+import { itemKind, KindMark, type MarkKind } from './kinds';
 import { relativeTime } from '../time';
 import { Markdown } from './Markdown';
 
@@ -31,26 +27,62 @@ const chipsRow = 'mb-3 flex flex-wrap items-center gap-1.5';
 const chipsLabel = 'mr-0.5 text-caption text-muted';
 /** A task's status chip: its colours. */
 const TASK_STATUS: Record<string, string> = {
-  pending: 'bg-input text-secondary',
+  pending: 'bg-fill text-secondary',
   done: 'bg-green-tint text-green',
   in_progress: 'bg-orange-tint text-orange',
 };
 
-/** The right slide-over for ?open=KEY. Read-only in 1.x until the write API exists. */
-export function Detail({ id }: { id: string }) {
+/** How long the panel takes to close: Bob's slide-out, 120ms (DD-039). */
+const CLOSE_MS = 120;
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+/**
+ * The detail panel for ?open=KEY. Read-only in 1.x until the write API exists. DD-039: it floats
+ * inset 8px with radius 12 and a translucent 1px border, slides 8px and fades in over 180ms, and
+ * closes in 120ms. With reduced motion it opens and closes at once. It stays mounted for the
+ * close, showing the record it had, then goes.
+ */
+export function Detail({ id }: { id: string | null }) {
+  const [shown, setShown] = useState(id);
+  useEffect(() => {
+    if (id) return setShown(id);
+    if (reducedMotion()) return setShown(null);
+    const t = setTimeout(() => setShown(null), CLOSE_MS);
+    return () => clearTimeout(t);
+  }, [id]);
+  // With reduced motion there is no close: the panel goes in the same render.
+  const current = id ?? (reducedMotion() ? null : shown);
+  if (!current) return null;
+  return <Panel id={current} closing={!id} />;
+}
+
+function Panel({ id, closing }: { id: string; closing: boolean }) {
   const { board, close } = useBoardCtx();
   useEffect(() => {
+    if (closing) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [close]);
+  }, [close, closing]);
   const found = findEntity(board, id);
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-scrim" onClick={close}>
-      <div className="pm-slide flex h-full w-[min(780px,100vw)] flex-col border-l border-strong bg-sidebar shadow-overlay" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={id}>
+    <div
+      className={cx('fixed inset-0 z-40 flex justify-end bg-scrim transition-opacity duration-(--dur-fast)', closing && 'pointer-events-none opacity-0')}
+      onClick={close}
+    >
+      <div
+        className={cx(
+          'pm-slide surface-panel m-(--panel-inset) flex w-[min(780px,calc(100vw-2*var(--panel-inset)))] flex-col overflow-hidden rounded-xl border border-translucent shadow-floating',
+          closing ? 'motion-safe:animate-slide-out' : 'motion-safe:animate-slide-in',
+        )}
+        data-closing={closing || undefined}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label={id}
+      >
         {!found ? (
           <>
-            <Header id={id} color={NEUTRAL} chip="Not found" />
+            <Header id={id} kind={null} chip="Not found" />
             <div className={slideBody}>
               <p className={dimText}>No record {id} on this board. It may be archived, or the key may be wrong.</p>
             </div>
@@ -71,13 +103,14 @@ export function Detail({ id }: { id: string }) {
 
 function Header({
   id,
-  color,
+  kind,
   chip,
   sub,
   start,
 }: {
   id: string;
-  color: string;
+  /** The kind for the 8px mark before the id (DD-039). */
+  kind: MarkKind | null;
   chip: string;
   sub?: string;
   start?: { entity: { id: string; title?: string; name?: string }; kind: EntityKind };
@@ -94,9 +127,12 @@ function Header({
     }
   };
   return (
-    <div className="flex flex-wrap items-center gap-2.5 border-b border-subtle px-6 py-3.25">
-      <span className="font-mono text-subhead" style={{ color }}>{id}</span>
-      <span className="rounded-chip px-2 py-0.5 text-id" style={{ color, background: `${color}1f` }}>{chip}</span>
+    <div className="flex min-h-(--topbar-h) flex-wrap items-center gap-2.5 border-b border-subtle px-6 py-1.5">
+      <span className="flex items-center gap-2">
+        <KindMark kind={kind} size={8} />
+        <span className="pm-detail-id font-mono text-id text-muted">{id}</span>
+      </span>
+      <Chip tone="neutral">{chip}</Chip>
       {sub && <span className={dimText}>{sub}</span>}
       <div className="ml-auto flex items-center gap-1.5">
         {cmd && (
@@ -116,7 +152,7 @@ function Meta({ items }: { items: [string, string | null | undefined][] }) {
   return (
     <div className="pm-meta-row mb-3.5 flex flex-wrap gap-2">
       {items.map(([label, value]) => (
-        <span key={label} className="inline-flex items-center gap-2 rounded-md border border-strong bg-input px-2.5 py-1 text-body">
+        <span key={label} className="inline-flex items-center gap-2 rounded-md border border-input px-2.5 py-1 text-body">
           <span className="text-muted">{label}</span>
           <strong>{value || '--'}</strong>
         </span>
@@ -134,9 +170,8 @@ function RefChips({ label, ids, done }: { label: string; ids: string[]; done?: (
       <span className={chipsLabel}>{label}</span>
       {ids.map((rid) => {
         const isDone = done?.(rid) ?? false;
-        const c = kindColor(ticketKind(index.get(rid)));
         return (
-          <button key={rid} className={waitChip} style={{ color: isDone ? 'var(--text-muted)' : c, background: isDone ? 'transparent' : `${c}14` }} onClick={() => open(rid)}>
+          <button key={rid} className={cx(waitChip, isDone && 'bg-transparent text-muted')} onClick={() => open(rid)}>
             {rid}
             {isDone ? ' ✓' : ''}
           </button>
@@ -177,7 +212,7 @@ function Tests({ tests }: { tests?: TestEntry[] }) {
       <SectionLabel>Verified claims</SectionLabel>
       {list.length === 0 && <div className={emptyInline}>(no claims yet — no tests guard this decision)</div>}
       {list.map((t, i) => (
-        <div key={i} className="mt-1.5 rounded-md border border-subtle px-2.5 py-2">
+        <div key={i} className="mt-1.5 rounded-sm bg-card px-2.5 py-2 shadow-card">
           <div className="flex items-baseline gap-2.5">
             <span className="text-subhead">{t.name}</span>
             {t.file && <span className={monoDim}>{t.file}</span>}
@@ -200,13 +235,12 @@ function ItemDetail({ item }: { item: Item }) {
   const kind = ticketKind(item);
   const isDecision = item.type === 'decision';
   const typeMeta = Object.values(board.config.entityTypes || {}).find((m) => m && String(m.label || '').toLowerCase() === item.type);
-  const color = isDecision ? DECISION_COLOR : kind ? kindColor(kind) : typeMeta?.color || NEUTRAL;
   const chip = isDecision ? 'Decision' : kind || typeMeta?.label || item.type || 'ticket';
   const index = byId(board.items);
   const sprint = board.sprints.find((s) => s.id === item.sprintId);
   return (
     <>
-      <Header id={item.id} color={color} chip={chip} sub={`updated ${relativeTime(item.updatedAt)}`} start={{ entity: item, kind: 'item' }} />
+      <Header id={item.id} kind={itemKind(item)} chip={chip} sub={`updated ${relativeTime(item.updatedAt)}`} start={{ entity: item, kind: 'item' }} />
       <div className={slideBody}>
         <h1 className={docTitle}>{item.title}</h1>
         <Meta items={[['Stage', item.stage], ['Priority', item.priority], ['Project', sprint ? `${sprint.id} — ${sprint.name}` : null]]} />
@@ -242,13 +276,17 @@ function ItemDetail({ item }: { item: Item }) {
 function DesignDetail({ d }: { d: Design }) {
   const { board, open } = useBoardCtx();
   const index = byId(board.items);
-  const linked = (d.linkedItems || d.itemIds || []).map((x) => index.get(x)).filter((x): x is Item => !!x);
+  // Done tickets go in their own group below the open ones (DD-039).
+  const linked = (d.linkedItems || d.itemIds || [])
+    .map((x) => index.get(x))
+    .filter((x): x is Item => !!x)
+    .sort((a, b) => Number(isResolvedStage(a.stage)) - Number(isResolvedStage(b.stage)));
   const frontier = new Set(splitByFrontier(linked, board.items).frontier.map((t) => t.id));
   const resolved = linked.filter((t) => isResolvedStage(t.stage)).length;
   const sprint = board.sprints.find((s) => s.id === d.sprintId);
   return (
     <>
-      <Header id={d.id} color={DESIGN_COLOR} chip="Map" sub={`updated ${relativeTime(d.updatedAt)}`} start={{ entity: d, kind: 'design' }} />
+      <Header id={d.id} kind="design" chip="Map" sub={`updated ${relativeTime(d.updatedAt)}`} start={{ entity: d, kind: 'design' }} />
       <div className={slideBody}>
         <h1 className={docTitle}>{d.title}</h1>
         <Meta items={[['Stage', d.stage], ['Project', sprint ? `${sprint.id} — ${sprint.name}` : null]]} />
@@ -257,22 +295,19 @@ function DesignDetail({ d }: { d: Design }) {
             <SectionLabel action={<span className={monoDim}>{linked.length} · {resolved} resolved</span>}>Tickets</SectionLabel>
             <div className="mt-1.5 mb-4.5 flex flex-col">
               {linked.map((t) => {
-                const kind = ticketKind(t);
-                const c = kindColor(kind);
                 const done = isResolvedStage(t.stage);
                 const hot = frontier.has(t.id);
                 const blockers = unresolvedBlockers(t, index);
                 return (
                   <button
                     key={t.id}
-                    className={cx(plainButton, hoverRow, 'flex items-center gap-2.5 px-2 py-1.5', done && 'opacity-60')}
-                    style={hot ? { background: `${c}0a` } : undefined}
+                    className={cx(plainButton, hoverRow, 'flex items-center gap-2.5 px-2 py-1.5', done && doneItem)}
                     onClick={() => open(t.id)}
                   >
-                    {done ? <span className={check}>✓</span> : <StatusDot state={hot ? 'outline' : 'dashed'} color={c} size={9} />}
-                    <span className={cardId} style={{ color: c }}>{t.id}</span>
+                    {done ? <span className={check}>✓</span> : <StatusDot state={hot ? 'outline' : 'dashed'} color="var(--text-muted)" size={9} />}
+                    <span className={cardId}>{t.id}</span>
                     <span className="min-w-0 flex-1 text-body">{displayTitle(t)}</span>
-                    {!done && hot && <span className="text-micro uppercase" style={{ color: c }}>FRONTIER</span>}
+                    {!done && hot && <span className="text-micro text-muted">Frontier</span>}
                     {!done && !hot && blockers.length > 0 && <span className={monoDim}>⊘ {blockers.map((b) => b.replace(/^[A-Z]+-/, '')).join(' · ')}</span>}
                   </button>
                 );
@@ -298,12 +333,12 @@ function PlanDetail({ p }: { p: Plan }) {
   const dd = Array.isArray(ctx.designDecisions) ? ctx.designDecisions.map((x) => `- ${x}`).join('\n') : ctx.designDecisions;
   return (
     <>
-      <Header id={p.id} color={PLAN_COLOR} chip="Plan" sub={`updated ${relativeTime(p.updatedAt)}`} start={{ entity: p, kind: 'plan' }} />
+      <Header id={p.id} kind="plan" chip="Plan" sub={`updated ${relativeTime(p.updatedAt)}`} start={{ entity: p, kind: 'plan' }} />
       <div className={slideBody}>
         <h1 className={docTitle}>{displayTitle(p)}</h1>
         <Meta items={[['Stage', p.stage], ['Project', sprint ? `${sprint.id} — ${sprint.name}` : null], ['Tasks', `${done}/${tasks.length} done`]]} />
         {(ctx.setupNotes || ctx.relevantFiles || dd) && (
-          <details className="mb-4 rounded-md border border-subtle px-3 py-2">
+          <details className="mb-4 rounded-sm border border-subtle px-3 py-2">
             <summary className="cursor-pointer text-subhead">Context</summary>
             {ctx.setupNotes && <Markdown text={ctx.setupNotes} />}
             {(ctx.relevantFiles || []).length > 0 && (
@@ -353,7 +388,7 @@ function PlanDetail({ p }: { p: Plan }) {
                   {t.verification && (
                     <div>
                       <strong>Verification</strong>
-                      <pre className="rounded-md bg-input px-2.5 py-2 font-mono text-caption whitespace-pre-wrap text-secondary">{t.verification}</pre>
+                      <pre className="rounded-sm bg-sunken px-2.5 py-2 font-mono text-caption whitespace-pre-wrap text-secondary">{t.verification}</pre>
                     </div>
                   )}
                   {(t.progressNotes || []).length > 0 && (
@@ -386,7 +421,7 @@ function SprintDetail({ s }: { s: Sprint }) {
     <>
       <Header
         id={s.id}
-        color={DESIGN_COLOR}
+        kind={null}
         chip="Project"
         sub={`${prog.resolved}/${prog.total} resolved${s.status === 'completed' ? ' · completed' : ''}`}
         start={{ entity: s, kind: 'sprint' }}
@@ -394,7 +429,7 @@ function SprintDetail({ s }: { s: Sprint }) {
       <div className={slideBody}>
         <h1 className={docTitle}>{s.name || s.id}</h1>
         {s.problemStatement && (
-          <blockquote className="mb-4 rounded-r-md border-l-3 border-l-indigo-9 bg-accent-tint px-3.5 py-2.5 text-base">
+          <blockquote className="mb-4 rounded-r-sm border-l-3 border-l-indigo-9 bg-accent-tint px-3.5 py-2.5 text-base">
             <strong>Destination:</strong> {s.problemStatement}
           </blockquote>
         )}

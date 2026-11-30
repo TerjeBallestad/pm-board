@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react';
-import { ListRow, SectionLabel, StatusDot, TicketCard } from '@terjeballestad/bob';
+import { Card, ListRow, SectionLabel, StatusDot } from '@terjeballestad/bob';
 import { api, type Design, type Item, type Plan } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import { Markdown } from '../components/Markdown';
+import { itemKind, priorityTone } from '../components/kinds';
+import { TicketCard } from '../components/TicketCard';
 import { signpostHint } from '@shared/glossary.js';
 import {
   byId,
+  collectActivity,
+  collectNeedsYou,
   decisionGroups,
-  DESIGN_COLOR,
   displayTitle,
   isTicket,
-  kindColor,
   matchesSearch,
   nonFrontierTypes,
-  PLAN_COLOR,
   taskProgress,
   ticketKind,
   unresolvedBlockers,
@@ -22,8 +23,11 @@ import {
 import { age, cx, ddHead, ddId, empty, emptyInline, featured, featuredTitle, hoverRow, monoDim, plainButton, chip } from '../classes';
 import { shortTime } from '../time';
 
-const list = 'mx-auto flex max-w-[900px] flex-col';
-const groupLabel = 'mt-5.5 mb-2 text-label text-muted uppercase';
+// DD-039: lists and kanbans use the full panel width.
+const list = 'flex flex-col';
+const groupLabel = 'mt-5.5 mb-2 text-label text-muted';
+/** A grey square before a section label: a view dot, grey by DD-039. */
+const sectionDot = <StatusDot state="solid" color="var(--text-muted)" size={7} square />;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -53,23 +57,24 @@ function columnCards(b: Board, stage: string): Card[] {
   return out;
 }
 
-export function CardFor({ card }: { card: Card }) {
+export function CardFor({ card, done }: { card: Card; done?: boolean }) {
   const { board, open } = useBoardCtx();
   const comments = (card.e.comments || []).length;
   const commentNote = comments ? plural(comments, 'comment') : null;
   if (card.type === 'item') {
     const item = card.e;
-    const kind = ticketKind(item);
     const blockers = unresolvedBlockers(item, byId(board.items));
     return (
       <TicketCard
         id={item.id}
-        kind={kind ?? undefined}
+        kind={itemKind(item)}
+        label={ticketKind(item)}
         title={displayTitle(item)}
         age={shortTime(item.updatedAt || item.createdAt)}
-        priority={item.priority || undefined}
-        blocked={blockers.length ? `⊘ ${blockers.join(' · ')}` : undefined}
+        priority={item.priority}
+        blocked={blockers.length ? `⊘ ${blockers.join(' · ')}` : null}
         note={commentNote}
+        done={done}
         onClick={() => open(item.id)}
       />
     );
@@ -80,12 +85,12 @@ export function CardFor({ card }: { card: Card }) {
     return (
       <TicketCard
         id={d.id}
-        idColor={DESIGN_COLOR}
-        label={{ text: 'map', color: DESIGN_COLOR }}
-        emphasis="sdd"
+        kind="design"
+        label="map"
         title={displayTitle(d)}
         age={shortTime(d.updatedAt || d.createdAt)}
         note={[commentNote, linked ? `${linked} linked` : null].filter(Boolean).join(' · ') || null}
+        done={done}
         onClick={() => open(d.id)}
       />
     );
@@ -95,13 +100,13 @@ export function CardFor({ card }: { card: Card }) {
   return (
     <TicketCard
       id={p.id}
-      idColor={PLAN_COLOR}
-      label={{ text: 'plan', color: PLAN_COLOR }}
-      emphasis="plan"
+      kind="plan"
+      label="plan"
       title={displayTitle(p)}
       age={shortTime(p.updatedAt || p.createdAt)}
       note={commentNote}
       progress={prog.total ? prog : undefined}
+      done={done}
       onClick={() => open(p.id)}
     />
   );
@@ -113,7 +118,8 @@ export function TicketsView({ projectId }: { projectId?: string }) {
   const offBoard = nonFrontierTypes(board.config);
   const stages = board.config.stages?.length ? board.config.stages : ['inbox', 'exploring', 'sdd', 'planned', 'done'];
   return (
-    <div className="pm-kanban grid min-h-full auto-cols-[minmax(240px,1fr)] grid-flow-col gap-3.5">
+    // DD-039: kanban columns 272px with a 12px gap; the kanban scrolls sideways past the panel.
+    <div className="pm-kanban grid min-h-full auto-cols-(--column-w) grid-flow-col gap-(--column-gap)">
       {stages.map((stage) => {
         let cards = columnCards(board, stage).filter((c) => c.type !== 'item' || (c.e.type !== 'decision' && !offBoard.has(c.e.type)));
         if (projectId) cards = cards.filter((c) => c.e.sprintId === projectId || (stage === 'inbox' && !c.e.sprintId));
@@ -124,13 +130,13 @@ export function TicketsView({ projectId }: { projectId?: string }) {
         return (
           <section key={stage} className="pm-column flex min-w-0 flex-col">
             <div className="flex items-center gap-2 px-1 pt-1 pb-2.5">
-              <StatusDot state={stage === 'inbox' ? 'dashed' : stage === 'done' ? 'solid' : 'outline'} color={stage === 'done' ? 'var(--bg-green)' : 'var(--gray-23)'} size={8} />
+              <StatusDot state={stage === 'inbox' ? 'dashed' : stage === 'done' ? 'solid' : 'outline'} color="var(--text-muted)" size={8} />
               <span className="pm-column-title text-heading">{stage.charAt(0).toUpperCase() + stage.slice(1)}</span>
               <span className={monoDim}>{cards.length}</span>
             </div>
             <div className="flex flex-col gap-2">
               {cards.map((c) => (
-                <CardFor key={`${c.type}:${c.e.id}`} card={c} />
+                <CardFor key={`${c.type}:${c.e.id}`} card={c} done={stage === 'done'} />
               ))}
             </div>
           </section>
@@ -156,8 +162,8 @@ export function InboxView() {
         const blockers = unresolvedBlockers(t, index);
         const last = (t.comments || []).at(-1);
         const meta = [
-          kind && <span key="k" className="text-id" style={{ color: kindColor(kind) }}>{kind}</span>,
-          t.priority && <span key="p" className="text-id text-orange">{t.priority.toUpperCase()}</span>,
+          kind && <span key="k" className="text-id text-muted">{kind}</span>,
+          t.priority && <span key="p" className={cx('text-id', priorityTone(t.priority))}>{t.priority}</span>,
           blockers.length > 0 && <span key="b" className="font-mono text-tiny text-orange">⊘ {blockers.join(' · ')}</span>,
           last && <span key="c">{last.author || ''} commented</span>,
         ].filter(Boolean);
@@ -165,7 +171,6 @@ export function InboxView() {
           <ListRow
             key={t.id}
             id={t.id}
-            idColor={kind ? kindColor(kind) : 'var(--text-muted)'}
             title={displayTitle(t)}
             meta={meta.length ? <span className="inline-flex items-center gap-2">{meta}</span> : undefined}
             age={shortTime(t.createdAt)}
@@ -180,28 +185,30 @@ export function InboxView() {
 export function DocumentsView() {
   const { board, search, open } = useBoardCtx();
   const designs = board.designs.filter((d) => matchesSearch(d, search)).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const row = (d: Design) => {
+    const linked = (d.linkedItems || d.itemIds || []).length;
+    return (
+      <ListRow key={d.id} id={d.id} title={displayTitle(d)} meta={linked ? `${linked} linked` : undefined} age={shortTime(d.updatedAt)} done={d.stage === 'done'} onClick={() => open(d.id)} />
+    );
+  };
+  // DD-039: done items sit in their own group below the open ones.
+  const active = designs.filter((d) => d.stage !== 'done');
+  const done = designs.filter((d) => d.stage === 'done');
   return (
     <div className={list}>
-      <SectionLabel dot={<StatusDot state="solid" color={DESIGN_COLOR} size={7} square />} action={<span className={monoDim}>{designs.length}</span>}>
+      <SectionLabel dot={sectionDot} action={<span className={monoDim}>{active.length}</span>}>
         Maps &amp; designs
       </SectionLabel>
       {designs.length === 0 && <div className={emptyInline}>No design documents.</div>}
-      {designs.map((d) => {
-        const linked = (d.linkedItems || d.itemIds || []).length;
-        const done = d.stage === 'done';
-        return (
-          <ListRow
-            key={d.id}
-            id={d.id}
-            idColor={DESIGN_COLOR}
-            title={displayTitle(d)}
-            meta={[linked ? `${linked} linked` : '', done ? 'done' : ''].filter(Boolean).join(' · ') || undefined}
-            age={shortTime(d.updatedAt)}
-            done={done}
-            onClick={() => open(d.id)}
-          />
-        );
-      })}
+      {active.map(row)}
+      {done.length > 0 && (
+        <>
+          <SectionLabel dot={sectionDot} action={<span className={monoDim}>{done.length}</span>} className="mt-4.5">
+            Done
+          </SectionLabel>
+          {done.map(row)}
+        </>
+      )}
     </div>
   );
 }
@@ -216,20 +223,20 @@ export function PlansView() {
     const { done, total } = taskProgress(p);
     const meta = [total ? `${done}/${total} tasks` : '', sprintName(p.sprintId) ?? ''].filter(Boolean).join(' · ');
     return (
-      <ListRow key={p.id} id={p.id} idColor={PLAN_COLOR} title={displayTitle(p)} meta={meta || undefined} age={shortTime(p.updatedAt)} done={p.stage === 'done'} onClick={() => open(p.id)} />
+      <ListRow key={p.id} id={p.id} title={displayTitle(p)} meta={meta || undefined} age={shortTime(p.updatedAt)} done={p.stage === 'done'} onClick={() => open(p.id)} />
     );
   };
   const active = plans.filter((p) => p.stage !== 'done');
   const done = plans.filter((p) => p.stage === 'done');
   return (
     <div className={list}>
-      <SectionLabel dot={<StatusDot state="solid" color={PLAN_COLOR} size={7} square />} action={<span className={monoDim}>{active.length}</span>}>
+      <SectionLabel dot={sectionDot} action={<span className={monoDim}>{active.length}</span>}>
         In flight
       </SectionLabel>
       {active.length ? sorted(active).map(row) : <div className={emptyInline}>Nothing executing.</div>}
       {done.length > 0 && (
         <>
-          <SectionLabel dot={<StatusDot state="solid" color="var(--gray-22)" size={7} square />} action={<span className={monoDim}>{done.length}</span>} className="mt-4.5">
+          <SectionLabel dot={sectionDot} action={<span className={monoDim}>{done.length}</span>} className="mt-4.5">
             Done
           </SectionLabel>
           {sorted(done).map(row)}
@@ -257,11 +264,11 @@ export function DecisionsView() {
     </button>
   );
   return (
-    <div className="mx-auto max-w-[820px]">
+    <div>
       {groups.thisWeek.length > 0 && <div className={groupLabel}>This week</div>}
       {groups.thisWeek.map((d) =>
         d === newest ? (
-          <div key={d.id} className={featured} onClick={() => open(d.id)}>
+          <Card key={d.id} className={featured} onClick={() => open(d.id)}>
             <div className={ddHead}>
               <span className={ddId}>{d.id}</span>
               <span className={featuredTitle}>{displayTitle(d)}</span>
@@ -276,7 +283,7 @@ export function DecisionsView() {
               ))}
               {(d.comments || []).length > 0 && <span className={chip}>{plural((d.comments || []).length, 'refinement')} in thread</span>}
             </div>
-          </div>
+          </Card>
         ) : (
           row(d, false)
         ),
@@ -313,11 +320,11 @@ export function GlossaryView() {
   }
   const titleById = new Map(board.items.map((i) => [i.id, i.title || i.id]));
   return (
-    <div className="mx-auto max-w-[900px]">
+    <div>
       {list.map((t) => {
         const signpost = terms?.terms.get(t.id)?.kind === 'signpost';
         return (
-          <div key={t.id} className={cx(featured, signpost && 'border-l-3 border-l-yellow-9')} onClick={() => open(t.id)}>
+          <Card key={t.id} className={featured} onClick={() => open(t.id)}>
             <div className={ddHead}>
               <span className={ddId}>{t.id}</span>
               <span className={featuredTitle}>{t.title}</span>
@@ -331,7 +338,7 @@ export function GlossaryView() {
               // BOB GAP: Bob has no italic style. `italic` is the one type class here next to a style.
               <span className="text-base text-muted italic">No definition yet</span>
             )}
-          </div>
+          </Card>
         );
       })}
     </div>
@@ -353,10 +360,9 @@ export function ArchiveView() {
   return (
     <div className={list}>
       {rows.map((t) => {
-        const kind = ticketKind(t);
         return (
           <div key={t.id}>
-            <ListRow id={t.id} idColor={kind ? kindColor(kind) : 'var(--text-faint)'} title={displayTitle(t)} age={shortTime(t.updatedAt)} done onClick={() => setExpanded(expanded === t.id ? null : t.id)} />
+            <ListRow id={t.id} title={displayTitle(t)} age={shortTime(t.updatedAt)} done onClick={() => setExpanded(expanded === t.id ? null : t.id)} />
             {expanded === t.id && (
               <div className="pt-1.5 pr-3 pb-3.5 pl-15">
                 <Markdown text={t.body || '(no description)'} />
@@ -365,6 +371,42 @@ export function ArchiveView() {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** What the 1.x rail held (DD-039 has no rail that stays open): what needs you, then the activity. */
+export function ActivityView() {
+  const { board, open } = useBoardCtx();
+  const needs = collectNeedsYou(board);
+  const events = collectActivity(board);
+  const titleOf = (id: string) => {
+    const e = board.items.find((i) => i.id === id) ?? board.plans.find((pl) => pl.id === id);
+    return e ? displayTitle(e) : id;
+  };
+  return (
+    <div className={list}>
+      {needs.length > 0 && (
+        <>
+          <SectionLabel dot={<StatusDot state="solid" color="var(--text-orange)" size={7} square />} action={<span className={monoDim}>{needs.length}</span>}>
+            Needs you
+          </SectionLabel>
+          <div className="pm-needs mb-4.5 flex flex-col">
+            {needs.map((n) => (
+              <ListRow key={n.refId} id={n.refId} title={titleOf(n.refId)} meta={n.label.replace(/ on$/, '')} onClick={() => open(n.refId)} />
+            ))}
+          </div>
+        </>
+      )}
+      <SectionLabel dot={sectionDot} action={<span className={monoDim}>{events.length}</span>}>
+        Activity
+      </SectionLabel>
+      {events.length === 0 && <div className={emptyInline}>No activity yet.</div>}
+      <div className="pm-activity flex flex-col">
+        {events.map((ev, i) => (
+          <ListRow key={i} id={ev.refId} title={ev.text} meta={`${ev.author} ${ev.verb}`} age={shortTime(ev.when)} onClick={() => open(ev.refId)} />
+        ))}
+      </div>
     </div>
   );
 }

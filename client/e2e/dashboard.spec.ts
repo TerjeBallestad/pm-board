@@ -142,11 +142,14 @@ test("Bob's component classes come from the app's Tailwind build and win over it
   await page.goto(`${B}/tickets?open=SB-001`);
   const start = page.getByRole('button', { name: '⧉ Start' });
   await expect(start).toHaveClass(/\bbtn btn-sm btn-primary\b/);
-  await expect(start).toHaveCSS('font-size', '11.5px');
-  await expect(start).toHaveCSS('color', 'rgb(15, 16, 20)');
+  // Bob 2.0 (DD-039): btn-sm is 12px on a 28px control, text on the accent is the frame grey, and
+  // the selected nav row is 13px and keeps its 500 weight.
+  await expect(start).toHaveCSS('font-size', '12px');
+  await expect(start).toHaveCSS('height', '28px');
+  await expect(start).toHaveCSS('color', 'rgb(15, 15, 18)');
   const active = page.locator('.pm-nav .nav-row-active');
-  await expect(active).toHaveCSS('font-size', '12.5px');
-  await expect(active).toHaveCSS('font-weight', '600');
+  await expect(active).toHaveCSS('font-size', '13px');
+  await expect(active).toHaveCSS('font-weight', '500');
   const css = await page.evaluate(() => [...document.styleSheets].flatMap((s) => [...s.cssRules].map((r) => r.cssText)).join('\n'));
   expect(css).toMatch(/@layer utilities \{[\s\S]*\.btn-sm \{/);
 });
