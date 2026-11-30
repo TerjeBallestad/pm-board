@@ -16,8 +16,6 @@ export const hint = 'text-caption text-muted';
 export const emptyInline = 'px-1 py-2 text-body text-muted';
 /** A view with nothing to show. */
 export const empty = 'px-5 py-15 text-center text-base text-muted';
-/** The done mark. */
-export const check = 'text-body text-green';
 /** A row or card that opens a record: no button chrome. */
 export const plainButton = 'cursor-pointer border-0 bg-transparent text-left';
 /** A record key as a small grey chip (DD-039: ids are grey). */

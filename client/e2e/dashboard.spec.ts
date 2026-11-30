@@ -150,7 +150,9 @@ test("Bob's component classes come from the app's Tailwind build and win over it
   await expect(start).toHaveCSS('background-color', 'rgb(76, 86, 192)');
   await expect(start).toHaveCSS('color', 'rgb(255, 255, 255)');
   await expect(start.locator('.btn-icon')).toHaveAttribute('aria-hidden', 'true');
-  await expect(start.locator('.btn-icon')).toHaveText('⧉');
+  // DD-042: the glyph is Lucide's play, an outline at 14px.
+  await expect(start.locator('.btn-icon svg.icon.lucide-play')).toHaveCSS('fill', 'none');
+  expect((await start.locator('.btn-icon svg').boundingBox())!.width).toBe(14);
   const active = page.locator('.pm-nav .nav-row-active');
   await expect(active).toHaveCSS('font-size', '13px');
   await expect(active).toHaveCSS('font-weight', '500');
@@ -179,6 +181,24 @@ test('a change in the database shows on the open board without a reload', async 
   await expect(done).toContainText('Ruled live', { timeout: 10_000 });
   // Put it back for any later test.
   await sql("UPDATE records SET title = '[grill] Rule on the widget', stage = 'exploring' WHERE key = 'SB-002' AND board_id = (SELECT id FROM boards WHERE slug = 'e2e')");
+});
+
+test('a live claim shows as the live shape on its row', async ({ page }) => {
+  const where = "WHERE key = 'SB-003' AND board_id = (SELECT id FROM boards WHERE slug = 'e2e')";
+  await sql(`UPDATE records SET assignee = 'claude', assigned_at = now() ${where}`);
+  try {
+    await page.goto(`${B}/inbox`);
+    const status = page.locator('.pm-content .list-row', { hasText: 'SB-003' }).locator('.list-row-status svg');
+    await expect(status).toHaveClass(/status-shape-live/);
+    await expect(status).toHaveAttribute('aria-label', 'Claimed by claude');
+    await expect(status).toHaveCSS('color', 'rgb(70, 194, 136)');
+    // A claim older than the board's claimTtlHours (4) is no longer live.
+    await sql(`UPDATE records SET assigned_at = now() - interval '5 hours' ${where}`);
+    await page.reload();
+    await expect(status).toHaveClass(/status-shape-dashed/);
+  } finally {
+    await sql(`UPDATE records SET assignee = NULL, assigned_at = NULL ${where}`);
+  }
 });
 
 test('an unknown board says so', async ({ page }) => {

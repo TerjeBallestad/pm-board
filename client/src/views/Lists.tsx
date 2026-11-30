@@ -4,6 +4,7 @@ import { api, type Design, type Item, type Plan } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import { Markdown } from '../components/Markdown';
 import { itemKind, priorityTone, sentence } from '../components/kinds';
+import { rowStatus, stageStatus, StatusMark } from '../components/status';
 import { TicketCard } from '../components/TicketCard';
 import { signpostHint } from '@shared/glossary.js';
 import {
@@ -127,10 +128,12 @@ export function TicketsView({ projectId }: { projectId?: string }) {
           .filter((c) => matchesSearch(c.e, search))
           .filter((c) => c.type !== 'item' || kinds.size === 0 || kinds.has(ticketKind(c.e) ?? ''))
           .sort((a, b) => (b.e.createdAt || '').localeCompare(a.e.createdAt || ''));
+        // DD-042: the column head shows its stage's shape, as the rows do. The title names it.
+        const head = stageStatus(stage, stages);
         return (
           <section key={stage} className="pm-column flex min-w-0 flex-col">
             <div className="flex items-center gap-2 px-1 pt-1 pb-2.5">
-              <StatusDot state={stage === 'inbox' ? 'dashed' : stage === 'done' ? 'solid' : 'outline'} color="var(--text-muted)" size={8} />
+              <StatusDot shape={head.shape} progress={head.progress} className="pm-column-status" />
               <span className="pm-column-title text-heading">{stage.charAt(0).toUpperCase() + stage.slice(1)}</span>
               <span className={monoDim}>{cards.length}</span>
             </div>
@@ -170,6 +173,7 @@ export function InboxView() {
         return (
           <ListRow
             key={t.id}
+            status={rowStatus(board, t.id)}
             id={t.id}
             title={displayTitle(t)}
             meta={meta.length ? <span className="inline-flex items-center gap-2">{meta}</span> : undefined}
@@ -189,7 +193,7 @@ export function DocumentsView() {
   const row = (d: Design) => {
     const linked = (d.linkedItems || d.itemIds || []).length;
     return (
-      <ListRow key={d.id} id={d.id} title={displayTitle(d)} meta={linked ? `${linked} linked` : undefined} age={shortTime(d.updatedAt)} done={d.stage === 'done'} selected={openId === d.id} onClick={() => open(d.id)} />
+      <ListRow key={d.id} status={rowStatus(board, d.id)} id={d.id} title={displayTitle(d)} meta={linked ? `${linked} linked` : undefined} age={shortTime(d.updatedAt)} done={d.stage === 'done'} selected={openId === d.id} onClick={() => open(d.id)} />
     );
   };
   // DD-039: done items sit in their own group below the open ones.
@@ -224,7 +228,7 @@ export function PlansView() {
     const { done, total } = taskProgress(p);
     const meta = [total ? `${done}/${total} tasks` : '', sprintName(p.sprintId) ?? ''].filter(Boolean).join(' · ');
     return (
-      <ListRow key={p.id} id={p.id} title={displayTitle(p)} meta={meta || undefined} age={shortTime(p.updatedAt)} done={p.stage === 'done'} selected={openId === p.id} onClick={() => open(p.id)} />
+      <ListRow key={p.id} status={rowStatus(board, p.id)} id={p.id} title={displayTitle(p)} meta={meta || undefined} age={shortTime(p.updatedAt)} done={p.stage === 'done'} selected={openId === p.id} onClick={() => open(p.id)} />
     );
   };
   const active = plans.filter((p) => p.stage !== 'done');
@@ -369,7 +373,7 @@ export function ArchiveView() {
       {rows.map((t) => {
         return (
           <div key={t.id}>
-            <ListRow id={t.id} title={displayTitle(t)} age={shortTime(t.updatedAt)} done onClick={() => setExpanded(expanded === t.id ? null : t.id)} />
+            <ListRow status={<StatusMark status={stageStatus(t.stage || 'done', board.config.stages)} />} id={t.id} title={displayTitle(t)} age={shortTime(t.updatedAt)} done onClick={() => setExpanded(expanded === t.id ? null : t.id)} />
             {expanded === t.id && (
               <div className="pt-1.5 pr-3 pb-3.5 pl-15">
                 <Markdown text={t.body || '(no description)'} />
@@ -411,7 +415,7 @@ export function ActivityView() {
           </SectionLabel>
           <div className="pm-needs mb-4.5 flex flex-col">
             {needs.map((n) => (
-              <ListRow key={n.refId} id={n.refId} title={titleOf(n.refId)} meta={n.label.replace(/ on$/, '')} selected={openId === n.refId} onClick={() => open(n.refId)} />
+              <ListRow key={n.refId} status={rowStatus(board, n.refId)} id={n.refId} title={titleOf(n.refId)} meta={n.label.replace(/ on$/, '')} selected={openId === n.refId} onClick={() => open(n.refId)} />
             ))}
           </div>
         </>
@@ -422,7 +426,7 @@ export function ActivityView() {
       {events.length === 0 && <div className={emptyInline}>No activity yet.</div>}
       <div className="pm-activity flex flex-col">
         {events.map((ev, i) => (
-          <ListRow key={i} id={ev.refId} title={titleOf(ev.refId)} meta={activityMeta(ev)} age={shortTime(ev.when)} selected={i === openEvent} onClick={() => open(ev.refId)} />
+          <ListRow key={i} status={rowStatus(board, ev.refId)} id={ev.refId} title={titleOf(ev.refId)} meta={activityMeta(ev)} age={shortTime(ev.when)} selected={i === openEvent} onClick={() => open(ev.refId)} />
         ))}
       </div>
     </div>

@@ -15,9 +15,11 @@ import {
   unresolvedBlockers,
   type EntityKind,
 } from '../model';
-import { Avatar, Button, Chip, IconButton, SectionLabel, StatusDot } from '@terjeballestad/bob';
-import { cardId, check, cx, dimText, doneItem, emptyInline, files, hoverRow, monoDim, plainButton, section, waitChip } from '../classes';
+import { Avatar, Button, Chip, IconButton, SectionLabel } from '@terjeballestad/bob';
+import { cardId, cx, dimText, doneItem, emptyInline, files, hoverRow, monoDim, plainButton, section, waitChip } from '../classes';
+import { Play, X } from 'lucide-react';
 import { itemKind, KindMark, sentence, type MarkKind } from './kinds';
+import { recordStatus, StatusMark } from './status';
 import { relativeTime } from '../time';
 import { Markdown } from './Markdown';
 
@@ -133,22 +135,20 @@ function Header({
   return (
     <div className="flex min-h-(--topbar-h) flex-wrap items-center gap-2.5 border-b border-subtle px-6 py-1.5">
       <span className="flex items-center gap-2">
-        <KindMark kind={kind} size={8} />
+        <KindMark kind={kind} />
         <span className="pm-detail-id font-mono text-id text-muted">{id}</span>
       </span>
       <Chip tone="neutral">{sentence(chip)}</Chip>
       {sub && <span className={dimText}>{sub}</span>}
       <div className="ml-auto flex items-center gap-1.5">
         {cmd && (
-          // DD-041: the glyph sits in Button's 14px icon slot. It is a placeholder until SB-028.
-          <Button size="sm" variant="primary" icon="⧉" onClick={copy} title={cmd}>
+          // DD-042: Lucide's play in Button's 14px icon slot (the SB-028 map's Start).
+          <Button size="sm" variant="primary" icon={Play} onClick={copy} title={cmd}>
             Start
           </Button>
         )}
-        {/* DD-041: an icon-only control is Bob's IconButton. The × is a placeholder until SB-028. */}
-        <IconButton aria-label="Close" onClick={close}>
-          ×
-        </IconButton>
+        {/* DD-041: an icon-only control is Bob's IconButton, here with Lucide's x (DD-042). */}
+        <IconButton aria-label="Close" icon={X} onClick={close} />
       </div>
     </div>
   );
@@ -310,7 +310,7 @@ function DesignDetail({ d }: { d: Design }) {
                     className={cx(plainButton, hoverRow, 'flex items-center gap-2.5 px-2 py-1.5', done && doneItem)}
                     onClick={() => open(t.id)}
                   >
-                    {done ? <span className={check}>✓</span> : <StatusDot state={hot ? 'outline' : 'dashed'} color="var(--text-muted)" size={9} />}
+                    <StatusMark status={recordStatus(board, t.id)} />
                     <span className={cardId}>{t.id}</span>
                     <span className="min-w-0 flex-1 text-body">{displayTitle(t)}</span>
                     {!done && hot && <span className="text-micro text-muted">Frontier</span>}

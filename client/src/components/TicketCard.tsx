@@ -2,7 +2,8 @@
 // it gives a general Card, and pm-board builds this one from it with Bob's parts, text styles and
 // roles. The kinds, priorities and their colours are pm-board's (kinds.tsx).
 //
-// DD-039: the id and the kind word are grey; the kind shows only as the 7px mark before the id.
+// DD-039: the id and the kind word are grey; the kind shows only as its mark before the id: the
+// kind's icon in the kind's colour (DD-042).
 // Priority is grey, except urgent and critical. A blocked chip keeps its orange. A done card is
 // at 50% opacity, and at full opacity under the pointer.
 //

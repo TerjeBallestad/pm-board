@@ -10,11 +10,37 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 //   columns; the card's mark at 8px; done cards at full opacity; the detail panel closing with
 //   slide-in (no animation starts: 'none'); quick open's selected row on bg-card-hover; and the
 //   reduced-motion close rendering one closing frame.
+//
+// ## Verified red-green: 2026-12-01 (Bob 2.2, DD-042) — seven breaks at once fail the seven icon
+//   and shape tests, each at its own line: the kind icon without its colour; the view nav rows
+//   without icons; one inbox row with no status (ids out of line); claims never live; the stage
+//   pie one step too full; Start's glyph back to text. The done mark drawn as canceled, alone,
+//   fails the list and column head tests at their done-shape lines.
 
 const B = '/e2e';
 /** The kanban card whose own id is this key (another card can name it as a blocker). */
 const cardOf = (page: Page, id: string) => page.locator('.pm-card', { has: page.locator('.pm-card-id', { hasText: new RegExp(`^${id}$`) }) });
 const css = (l: Locator, prop: string) => l.evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop);
+
+// DD-042: Lucide icons through Bob's Icon, outlines only: no fill, a 2-unit line, in currentColor.
+const GRILL = 'rgb(225, 140, 95)'; // KIND_COLOR.grill, #e18c5f
+const ACCENT = 'rgb(123, 131, 235)'; // indigo 9, the done mark
+const MUTED = 'rgb(144, 145, 147)'; // the meta grey
+async function expectOutlineIcon(svg: Locator, px: number) {
+  await expect(svg).toHaveCount(1);
+  const box = (await svg.boundingBox())!;
+  expect([box.width, box.height]).toEqual([px, px]);
+  await expect(svg).toHaveCSS('fill', 'none');
+  await expect(svg).toHaveAttribute('stroke-width', '2');
+  await expect(svg).toHaveAttribute('stroke', 'currentColor');
+}
+/** A kind mark: the kind's icon, an outline in the kind's colour. */
+async function expectKindIcon(mark: Locator, px: number, color: string) {
+  const svg = mark.locator('svg.icon');
+  await expectOutlineIcon(svg, px);
+  await expect(svg).toHaveCSS('color', color);
+  await expect(svg).toHaveCSS('stroke', color);
+}
 
 test('the sidebar search hovers with a fill, and the Activity row says what its count is', async ({ page }) => {
   await page.goto(`${B}/tickets`);
@@ -66,12 +92,12 @@ test('kanban columns are 272px with a 12px gap, and lists use the full panel wid
   expect(r.width).toBe(c.width - 32); // the content's 16px padding each side
 });
 
-test('a card shows its kind as a 7px mark, with a grey id, and hovers with a fill', async ({ page }) => {
+test('a card shows its kind as its 14px icon in the kind colour, with a grey id, and hovers with a fill', async ({ page }) => {
   await page.goto(`${B}/tickets`);
   const card = cardOf(page, 'SB-002');
   const mark = card.locator('.pm-kind-mark');
   await expect(mark).toHaveAttribute('data-kind', 'grill');
-  expect((await mark.boundingBox())!.width).toBe(7);
+  await expectKindIcon(mark, 14, GRILL);
   await expect(card.locator('.pm-card-id')).toHaveCSS('color', 'rgb(144, 145, 147)');
   await expect(card).toHaveCSS('border-top-width', '0px');
   await expect(card.getByText('Grill', { exact: true })).toBeVisible();
@@ -110,12 +136,14 @@ test('the detail panel floats inset 8px, slides in over 180ms and out over 120ms
   await expect(panel).toHaveCSS('animation-duration', '0.18s');
   const mark = panel.locator('.pm-kind-mark');
   await expect(mark).toHaveAttribute('data-kind', 'grill');
-  expect((await mark.boundingBox())!.width).toBe(8);
+  await expectKindIcon(mark, 14, GRILL);
   await expect(panel.locator('.pm-detail-id')).toHaveCSS('color', 'rgb(144, 145, 147)');
-  // DD-041: the close × is Bob's IconButton, a 28px ghost square named Close.
+  // DD-041: the close is Bob's IconButton, a 28px ghost square named Close, with Lucide's x at
+  // 14px (DD-042).
   const closeButton = panel.getByRole('button', { name: 'Close', exact: true });
   await expect(closeButton).toHaveClass(/\bicon-btn icon-btn-sm\b/);
   expect((await closeButton.boundingBox())!.width).toBe(28);
+  await expectOutlineIcon(closeButton.locator('svg.icon'), 14);
   await expect(closeButton).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
   // Watch the panel close: it plays slide-out, then goes.
   const seen = page.evaluate(
@@ -129,6 +157,95 @@ test('the detail panel floats inset 8px, slides in over 180ms and out over 120ms
   await page.keyboard.press('Escape');
   expect(await seen).toBe('slide-out 0.12s');
   await expect(panel).toHaveCount(0);
+});
+
+test('every nav row has its 16px outline icon in the label colour; the active row keeps the outline', async ({ page }) => {
+  await page.goto(`${B}/inbox`);
+  const rows = page.locator('.pm-sidebar .nav-row');
+  // Eight views, one project, five kinds.
+  await expect(rows).toHaveCount(14);
+  for (const row of await rows.all()) await expectOutlineIcon(row.locator('.nav-row-icon svg.icon'), 16);
+  // A view's icon takes its row's colour: grey at rest, the primary text on the active row.
+  const inbox = page.locator('.pm-nav .nav-row', { hasText: 'Inbox' });
+  await expect(inbox).toHaveClass(/nav-row-active/);
+  await expect(inbox.locator('svg.icon')).toHaveCSS('color', await css(inbox, 'color'));
+  await expect(inbox.locator('svg.icon')).toHaveCSS('color', 'rgb(230, 231, 234)');
+  const tickets = page.locator('.pm-nav .nav-row', { hasText: 'Tickets' });
+  await expect(tickets.locator('svg.icon')).toHaveCSS('color', 'rgb(158, 159, 162)');
+  // The icon sits 6px from its label.
+  const [icon, label] = [(await inbox.locator('.nav-row-icon').boundingBox())!, (await inbox.locator('.nav-row-label').boundingBox())!];
+  expect(label.x - (icon.x + icon.width)).toBe(6);
+  // A kind row's icon is the kind mark, in the kind's colour, also when the row is active.
+  const research = page.locator('.pm-sidebar .nav-row', { hasText: 'Research' });
+  await expectKindIcon(research.locator('.pm-kind-mark'), 16, 'rgb(123, 164, 240)');
+  await research.click();
+  await expect(research).toHaveClass(/nav-row-active/);
+  await expectKindIcon(research.locator('.pm-kind-mark'), 16, 'rgb(123, 164, 240)');
+});
+
+const statusOf = (row: Locator) => row.locator('.list-row-status svg.status-shape');
+/** Every row in the list has a status shape, and every id starts at the same x. */
+async function expectIdsInLine(rows: Locator) {
+  await expect(rows.first()).toBeVisible();
+  const all = await rows.all();
+  expect(all.length).toBeGreaterThan(1);
+  const xs = new Set<number>();
+  for (const row of all) {
+    await expect(statusOf(row)).toHaveCount(1);
+    xs.add((await row.locator('.list-row-id').boundingBox())!.x);
+  }
+  expect([...xs]).toHaveLength(1);
+}
+
+test('every list row shows its stage as a status shape, and the ids stay in line', async ({ page }) => {
+  // Inbox: not started, a dashed ring in the meta grey.
+  await page.goto(`${B}/inbox`);
+  const inboxRows = page.locator('.pm-content .list-row');
+  await expectIdsInLine(inboxRows);
+  for (const row of await inboxRows.all()) {
+    await expect(statusOf(row)).toHaveClass(/status-shape-dashed/);
+    await expect(statusOf(row)).toHaveCSS('color', MUTED);
+  }
+  // Activity mixes stages, with a done ticket (SB-004) and a plan: its ids still line up.
+  await page.goto(`${B}/activity`);
+  const activity = page.locator('.pm-activity .list-row');
+  await expectIdsInLine(activity);
+  const sb4 = activity.filter({ has: page.locator('.list-row-id', { hasText: /^SB-004$/ }) }).first();
+  await expect(statusOf(sb4)).toHaveClass(/status-shape-done/);
+  await expect(statusOf(sb4)).toHaveAttribute('aria-label', 'Done');
+  await expect(statusOf(sb4)).toHaveCSS('color', ACCENT);
+  const sb2 = page.locator('.pm-needs .list-row', { hasText: 'SB-002' });
+  await expect(statusOf(sb2)).toHaveClass(/status-shape-ring/);
+  await expect(statusOf(sb2)).toHaveAttribute('data-progress', '0');
+  await expect(statusOf(sb2)).toHaveAttribute('aria-label', 'Exploring');
+  // A plan's ring fills with its tasks: one of two done.
+  await page.goto(`${B}/plans`);
+  const plan = page.locator('.pm-content .list-row', { hasText: 'PLAN-001' });
+  await expect(statusOf(plan)).toHaveClass(/status-shape-ring/);
+  await expect(statusOf(plan)).toHaveAttribute('data-progress', '0.5');
+  // A map in sdd: a third of the way through the open stages after inbox.
+  await page.goto(`${B}/documents`);
+  const map = page.locator('.pm-content .list-row', { hasText: 'SDD-001' });
+  await expect(statusOf(map)).toHaveAttribute('data-progress', String(1 / 3));
+  // A done row: the done mark in the accent, the row at 50%, and no strike line.
+  await page.goto(`${B}/archive`);
+  const old = page.locator('.pm-content .list-row', { hasText: 'SB-009' });
+  await expect(statusOf(old)).toHaveClass(/status-shape-done/);
+  await expect(statusOf(old)).toHaveCSS('color', ACCENT);
+  await expect(old).toHaveCSS('opacity', '0.5');
+  await expect(old.locator('.list-row-title')).toHaveCSS('text-decoration-line', 'none');
+});
+
+test('the kanban column heads show their stage shapes', async ({ page }) => {
+  await page.goto(`${B}/tickets`);
+  const head = (name: string) => page.locator('.pm-column', { has: page.locator('.pm-column-title', { hasText: name }) }).locator('svg.pm-column-status');
+  await expect(head('Inbox')).toHaveClass(/status-shape-dashed/);
+  await expect(head('Exploring')).toHaveAttribute('data-progress', '0');
+  await expect(head('Sdd')).toHaveAttribute('data-progress', String(1 / 3));
+  await expect(head('Planned')).toHaveAttribute('data-progress', String(2 / 3));
+  await expect(head('Done')).toHaveClass(/status-shape-done/);
+  await expect(head('Done')).toHaveCSS('color', ACCENT);
+  for (const name of ['Inbox', 'Exploring', 'Sdd', 'Planned', 'Done']) expect((await head(name).boundingBox())!.width).toBe(14);
 });
 
 // DD-041: the record open in the detail panel shows as selected where it sits: Bob's 18% selection

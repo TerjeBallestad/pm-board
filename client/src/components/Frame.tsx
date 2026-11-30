@@ -1,21 +1,24 @@
-import { Kbd, NavRow, SearchInput, SectionLabel, SegToggle, StatusDot } from '@terjeballestad/bob';
+import { Icon, Kbd, NavRow, SearchInput, SectionLabel, SegToggle, StatusDot } from '@terjeballestad/bob';
+import { Activity, Archive, ArrowUpRight, BookOpen, Box, FileText, Inbox, ListChecks, Scale, Search, SquareKanban } from 'lucide-react';
 import { useBoardCtx } from '../BoardContext';
 import { collectNeedsYou, computeProjects, isResolvedStage, isTicket, KINDS, navCounts, projectProgress, ticketKind } from '../model';
 import { cx, monoDim } from '../classes';
 import { navigate } from '../router';
-import { KIND_COLOR, sentence } from './kinds';
+import { KindMark, sentence } from './kinds';
 
-// DD-039: view dots are grey; the sidebar's only colour is the kind dots.
+// DD-042: each view's nav row has its Lucide icon (the SB-028 map), 16px, in the label's colour.
+// The active row keeps the outline icon; its selection tint marks it. The sidebar's only colour is
+// the kind icons.
 export const VIEWS = [
-  { view: 'inbox', label: 'Inbox', dot: 'dashed' as const },
-  { view: 'tickets', label: 'Tickets', dot: 'solid' as const },
-  { view: 'documents', label: 'Documents', dot: 'solid' as const },
-  { view: 'plans', label: 'Plans', dot: 'solid' as const },
-  { view: 'decisions', label: 'Decisions', dot: 'solid' as const },
-  { view: 'glossary', label: 'Glossary', dot: 'solid' as const },
-  { view: 'archive', label: 'Archive', dot: 'solid' as const },
+  { view: 'inbox', label: 'Inbox', icon: Inbox },
+  { view: 'tickets', label: 'Tickets', icon: SquareKanban },
+  { view: 'documents', label: 'Documents', icon: FileText },
+  { view: 'plans', label: 'Plans', icon: ListChecks },
+  { view: 'decisions', label: 'Decisions', icon: Scale },
+  { view: 'glossary', label: 'Glossary', icon: BookOpen },
+  { view: 'archive', label: 'Archive', icon: Archive },
   // What the 1.x rail held: what needs you, and the activity (DD-039 has no rail that stays open).
-  { view: 'activity', label: 'Activity', dot: 'outline' as const },
+  { view: 'activity', label: 'Activity', icon: Activity },
 ];
 /** "1 needs you", "2 need you": the Activity view's count, in words. */
 const needYou = (n: number) => `${n} ${n === 1 ? 'needs' : 'need'} you`;
@@ -48,8 +51,9 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
           <StatusDot state={live ? 'live' : 'outline'} color={live ? 'var(--bg-green)' : 'var(--text-muted)'} size={7} />
         </span>
       </div>
-      <button className="mx-1 mb-3 flex h-(--control-sm) cursor-pointer items-center justify-between rounded-md border border-input bg-input px-2.5 text-body text-muted hover:bg-panel-hover hover:text-primary" onClick={onQuickOpen}>
-        <span>Search</span>
+      <button className="mx-1 mb-3 flex h-(--control-sm) cursor-pointer items-center gap-1.5 rounded-md border border-input bg-input px-2.5 text-body text-muted hover:bg-panel-hover hover:text-primary" onClick={onQuickOpen}>
+        <Icon icon={Search} />
+        <span className="flex-1 text-left">Search</span>
         <Kbd>⌘K</Kbd>
       </button>
       <nav className="pm-nav flex flex-col gap-px">
@@ -59,7 +63,7 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
             label={v.view === 'activity' && counts.activity ? <span title={needYou(counts.activity)}>{v.label}</span> : v.label}
             count={v.view in counts ? counts[v.view] : null}
             active={view === v.view}
-            dot={<StatusDot state={v.dot} color="var(--text-muted)" size={7} square />}
+            icon={v.icon}
             onClick={() => go(v.view)}
           />
         ))}
@@ -80,7 +84,7 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
                 </span>
               }
               active={active}
-              dot={<StatusDot state={done ? 'solid' : 'outline'} color="var(--text-muted)" size={7} />}
+              icon={Box}
               count={null}
               onClick={() => navigate(`/${board.slug}/project/${p.id}`)}
             />
@@ -97,7 +101,7 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
             label={sentence(k)}
             count={open.filter((i) => ticketKind(i) === k).length}
             active={kinds.has(k)}
-            dot={<StatusDot state="solid" color={KIND_COLOR[k]} size={7} />}
+            icon={<KindMark kind={k} size="md" />}
             onClick={() => toggleKind(k)}
           />
         ))}
@@ -135,8 +139,9 @@ export function Topbar({
       <>
         <span className="truncate text-heading">{p?.name || 'Project'}</span>
         {p && (
-          <button className="cursor-pointer border-0 bg-transparent font-mono text-id text-muted hover:text-primary" onClick={() => open(p.id)}>
-            {p.id} ↗
+          <button className="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent font-mono text-id text-muted hover:text-primary" onClick={() => open(p.id)}>
+            {p.id}
+            <Icon icon={ArrowUpRight} />
           </button>
         )}
       </>
