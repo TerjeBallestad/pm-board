@@ -55,6 +55,9 @@ export function KindMark({ kind, size = 7 }: { kind: MarkKind | null; size?: 7 |
   );
 }
 
+/** A kind or priority word as a label, in sentence case (DD-039): "task" is "Task". */
+export const sentence = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
 /** Priority is grey text, except urgent and critical, which keep their colour (DD-039). */
 export function priorityTone(priority: string | null | undefined): string {
   return priority === 'urgent' || priority === 'critical' ? 'text-danger-soft' : 'text-muted';

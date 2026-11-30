@@ -8,7 +8,7 @@
 import type { ReactNode } from 'react';
 import { Card, Chip, ProgressBar } from '@terjeballestad/bob';
 import { cx } from '../classes';
-import { KindMark, priorityTone, type MarkKind } from './kinds';
+import { KindMark, priorityTone, sentence, type MarkKind } from './kinds';
 
 export interface TicketCardProps {
   id: string;
@@ -35,8 +35,8 @@ export function TicketCard({ id, kind, label, title, age, priority, blocked, not
       <div className="mb-1 flex items-baseline gap-2">
         <KindMark kind={kind} />
         <span className="pm-card-id font-mono text-id text-muted">{id}</span>
-        {label && <span className="text-micro text-muted capitalize">{label}</span>}
-        {priority && <span className={cx('text-micro capitalize', priorityTone(priority))}>{priority}</span>}
+        {label && <span className="text-micro text-muted">{sentence(label)}</span>}
+        {priority && <span className={cx('text-micro', priorityTone(priority))}>{sentence(priority)}</span>}
         {age && <span className="ml-auto font-mono text-tiny text-muted">{age}</span>}
       </div>
       <div className="pm-card-title text-item text-primary">{title}</div>

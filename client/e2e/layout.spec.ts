@@ -16,6 +16,15 @@ const B = '/e2e';
 const cardOf = (page: Page, id: string) => page.locator('.pm-card', { has: page.locator('.pm-card-id', { hasText: new RegExp(`^${id}$`) }) });
 const css = (l: Locator, prop: string) => l.evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop);
 
+test('the sidebar search hovers with a fill, and the Activity row says what its count is', async ({ page }) => {
+  await page.goto(`${B}/tickets`);
+  const search = page.locator('.pm-sidebar > button', { hasText: 'Search' });
+  const rest = await css(search, 'background-color');
+  await search.hover();
+  await expect(search).not.toHaveCSS('background-color', rest);
+  await expect(page.locator('.pm-nav').getByTitle('1 needs you')).toBeVisible();
+});
+
 test('the content sits on a panel inset 8px in the frame, with no divider and no rail', async ({ page }) => {
   await page.goto(`${B}/tickets`);
   const panel = page.locator('.pm-panel');
@@ -23,6 +32,10 @@ test('the content sits on a panel inset 8px in the frame, with no divider and no
   await expect(page.locator('.pm-app')).toHaveCSS('background-color', 'rgb(15, 15, 18)');
   await expect(panel).toHaveCSS('background-color', 'rgb(24, 24, 26)');
   await expect(panel).toHaveCSS('border-radius', '12px');
+  // The panel's edge and the top bar's rule are the card level (Terje's accepted set, Q9).
+  await expect(panel).toHaveCSS('border-top-width', '1px');
+  await expect(panel).toHaveCSS('border-top-color', 'rgb(32, 33, 35)');
+  await expect(page.locator('.pm-topbar')).toHaveCSS('border-bottom-color', 'rgb(32, 33, 35)');
   for (const side of ['top', 'right', 'bottom']) await expect(panel).toHaveCSS(`margin-${side}`, '8px');
   await expect(page.locator('.pm-sidebar')).toHaveCSS('border-right-width', '0px');
   await expect(page.locator('.pm-rail')).toHaveCount(0);
@@ -31,6 +44,11 @@ test('the content sits on a panel inset 8px in the frame, with no divider and no
   await page.locator('.pm-nav').getByText('Activity').click();
   await expect(page).toHaveURL(/\/e2e\/activity$/);
   await expect(page.locator('.pm-needs')).toContainText('SB-002');
+  // A row names the record, and its meta says who did what.
+  const row = page.locator('.pm-activity .list-row', { hasText: 'SB-001' });
+  await expect(row.locator('.list-row-title')).toHaveText('Wire the frontier');
+  await expect(row.locator('.list-row-meta')).toHaveText('claude commented · First note');
+  await expect(page.locator('.pm-topbar')).toContainText('1 needs you');
   await expect(page.locator('.pm-activity .list-row').first()).toBeVisible();
 });
 
@@ -56,13 +74,14 @@ test('a card shows its kind as a 7px mark, with a grey id, and hovers with a fil
   expect((await mark.boundingBox())!.width).toBe(7);
   await expect(card.locator('.pm-card-id')).toHaveCSS('color', 'rgb(144, 145, 147)');
   await expect(card).toHaveCSS('border-top-width', '0px');
+  await expect(card.getByText('Grill', { exact: true })).toBeVisible();
   const shadow = await css(card, 'box-shadow');
   await card.hover();
   await expect(card).toHaveCSS('background-color', 'rgb(40, 41, 43)');
   expect(await css(card, 'box-shadow')).toBe(shadow);
   // High priority is grey; the blocked chip keeps its orange.
   const sb1 = cardOf(page, 'SB-001');
-  await expect(sb1.getByText('high', { exact: true })).toHaveCSS('color', 'rgb(144, 145, 147)');
+  await expect(sb1.getByText('High', { exact: true })).toHaveCSS('color', 'rgb(144, 145, 147)');
 });
 
 test('a done card is at 50% opacity, and full under the pointer', async ({ page }) => {
@@ -80,6 +99,9 @@ test('the detail panel floats inset 8px, slides in over 180ms and out over 120ms
   await page.goto(`${B}/tickets?open=SB-002`);
   const panel = page.locator('.pm-slide');
   await expect(panel).toBeVisible();
+  // The scrim fades in over 150ms, as it fades out.
+  await expect(page.locator('.pm-scrim')).toHaveCSS('transition-duration', '0.15s');
+  expect(await page.locator('.pm-scrim').evaluate((el) => el.getAnimations().length + (getComputedStyle(el).transitionProperty.includes('opacity') ? 1 : 0))).toBeGreaterThan(0);
   await expect(panel).toHaveCSS('border-radius', '12px');
   await expect(panel).toHaveCSS('margin-right', '8px');
   await expect(panel).toHaveCSS('margin-top', '8px');
@@ -132,4 +154,50 @@ test('with reduced motion the panels open and close at once', async ({ page }) =
   await page.keyboard.press('ControlOrMeta+k');
   await expect(page.locator('.pm-qo')).toHaveCSS('animation-name', 'none');
   await expect(page.locator('.pm-card').first()).toHaveCSS('transition-duration', '0s');
+});
+
+test('reading text sits in a column of at most 700px, on a wide panel and in a card', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await page.goto(`${B}/glossary`);
+  const md = page.locator('.pm-content .card .md').first();
+  await expect(md).toBeVisible();
+  expect((await md.boundingBox())!.width).toBeLessThanOrEqual(700);
+  await expect(md).toHaveCSS('font-size', '15px');
+  await expect(md).toHaveCSS('line-height', '24px');
+  await page.goto(`${B}/archive`);
+  await page.getByText('An old ticket').click();
+  const archived = page.locator('.pm-content .md').first();
+  await expect(archived).toBeVisible();
+  expect((await archived.boundingBox())!.width).toBeLessThanOrEqual(700);
+});
+
+test('no text in any main view is 700', async ({ page }) => {
+  const heavy: Record<string, string[]> = {};
+  for (const path of ['/', `${B}/tickets`, `${B}/inbox`, `${B}/activity`, `${B}/glossary`, `${B}/project/SPRINT-001`, `${B}/tickets?open=SB-001`, `${B}/tickets?open=SPRINT-001`, `${B}/plans?open=PLAN-001`]) {
+    await page.goto(path);
+    await page.waitForLoadState('networkidle');
+    if (path.includes('PLAN-001')) {
+      await page.locator('.pm-slide summary', { hasText: 'Context' }).click();
+      await page.getByText('Task 1: make it').click();
+    }
+    const bad = await page.evaluate(() =>
+      [...document.querySelectorAll('body *')]
+        .filter((el) => Number(getComputedStyle(el).fontWeight) >= 700 && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()))
+        .map((el) => `${el.tagName} ${el.textContent!.trim().slice(0, 30)}`),
+    );
+    if (bad.length) heavy[path] = bad;
+  }
+  // The scan must see bold markup: the detail's meta values and the project's destination.
+  expect(heavy).toEqual({});
+});
+
+test('kind and priority words are in sentence case wherever they label something', async ({ page }) => {
+  await page.goto(`${B}/inbox`);
+  await expect(page.locator('.pm-content .list-row', { hasText: 'SB-001' }).locator('.list-row-meta')).toContainText('Task');
+  await expect(page.locator('.pm-content .list-row', { hasText: 'SB-001' }).locator('.list-row-meta')).toContainText('High');
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.locator('.pm-qo-input').fill('SB-002');
+  await expect(page.locator('.pm-qo-row').first()).toContainText('Grill');
+  await page.goto(`${B}/tickets?open=SB-001`);
+  await expect(page.locator('.pm-slide .chip').first()).toHaveText('Task');
 });

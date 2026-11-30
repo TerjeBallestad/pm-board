@@ -3,7 +3,7 @@ import { Card, ListRow, SectionLabel, StatusDot } from '@terjeballestad/bob';
 import { api, type Design, type Item, type Plan } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import { Markdown } from '../components/Markdown';
-import { itemKind, priorityTone } from '../components/kinds';
+import { itemKind, priorityTone, sentence } from '../components/kinds';
 import { TicketCard } from '../components/TicketCard';
 import { signpostHint } from '@shared/glossary.js';
 import {
@@ -162,8 +162,8 @@ export function InboxView() {
         const blockers = unresolvedBlockers(t, index);
         const last = (t.comments || []).at(-1);
         const meta = [
-          kind && <span key="k" className="text-id text-muted">{kind}</span>,
-          t.priority && <span key="p" className={cx('text-id', priorityTone(t.priority))}>{t.priority}</span>,
+          kind && <span key="k" className="text-id text-muted">{sentence(kind)}</span>,
+          t.priority && <span key="p" className={cx('text-id', priorityTone(t.priority))}>{sentence(t.priority)}</span>,
           blockers.length > 0 && <span key="b" className="font-mono text-tiny text-orange">⊘ {blockers.join(' · ')}</span>,
           last && <span key="c">{last.author || ''} commented</span>,
         ].filter(Boolean);
@@ -375,13 +375,21 @@ export function ArchiveView() {
   );
 }
 
+/** "claude commented · First note": who did what, and the first line of it when it is not the title. */
+function activityMeta(ev: { author: string; verb: string; text: string; refId: string }) {
+  const what = `${ev.author} ${ev.verb.replace(/ on$/, '')}`;
+  if (ev.verb === 'resolved' || !ev.text) return what;
+  const line = ev.text.length > 60 ? `${ev.text.slice(0, 59)}…` : ev.text;
+  return `${what} · ${line}`;
+}
+
 /** What the 1.x rail held (DD-039 has no rail that stays open): what needs you, then the activity. */
 export function ActivityView() {
   const { board, open } = useBoardCtx();
   const needs = collectNeedsYou(board);
   const events = collectActivity(board);
   const titleOf = (id: string) => {
-    const e = board.items.find((i) => i.id === id) ?? board.plans.find((pl) => pl.id === id);
+    const e = board.items.find((i) => i.id === id) ?? board.plans.find((pl) => pl.id === id) ?? board.designs.find((d) => d.id === id);
     return e ? displayTitle(e) : id;
   };
   return (
@@ -404,7 +412,7 @@ export function ActivityView() {
       {events.length === 0 && <div className={emptyInline}>No activity yet.</div>}
       <div className="pm-activity flex flex-col">
         {events.map((ev, i) => (
-          <ListRow key={i} id={ev.refId} title={ev.text} meta={`${ev.author} ${ev.verb}`} age={shortTime(ev.when)} onClick={() => open(ev.refId)} />
+          <ListRow key={i} id={ev.refId} title={titleOf(ev.refId)} meta={activityMeta(ev)} age={shortTime(ev.when)} onClick={() => open(ev.refId)} />
         ))}
       </div>
     </div>

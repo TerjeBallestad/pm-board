@@ -17,7 +17,7 @@ import {
 } from '../model';
 import { Avatar, Button, Chip, SectionLabel, StatusDot } from '@terjeballestad/bob';
 import { cardId, check, cx, dimText, doneItem, emptyInline, files, hoverRow, monoDim, plainButton, section, waitChip } from '../classes';
-import { itemKind, KindMark, type MarkKind } from './kinds';
+import { itemKind, KindMark, sentence, type MarkKind } from './kinds';
 import { relativeTime } from '../time';
 import { Markdown } from './Markdown';
 
@@ -67,7 +67,11 @@ function Panel({ id, closing }: { id: string; closing: boolean }) {
   const found = findEntity(board, id);
   return (
     <div
-      className={cx('fixed inset-0 z-40 flex justify-end bg-scrim transition-opacity duration-(--dur-fast)', closing && 'pointer-events-none opacity-0')}
+      // The scrim fades in over 150ms (from @starting-style) and out with the panel, in 120ms.
+      className={cx(
+        'pm-scrim fixed inset-0 z-40 flex justify-end bg-scrim transition-opacity starting:opacity-0',
+        closing ? 'pointer-events-none opacity-0 duration-(--dur-fast)' : 'duration-(--dur)',
+      )}
       onClick={close}
     >
       <div
@@ -132,7 +136,7 @@ function Header({
         <KindMark kind={kind} size={8} />
         <span className="pm-detail-id font-mono text-id text-muted">{id}</span>
       </span>
-      <Chip tone="neutral">{chip}</Chip>
+      <Chip tone="neutral">{sentence(chip)}</Chip>
       {sub && <span className={dimText}>{sub}</span>}
       <div className="ml-auto flex items-center gap-1.5">
         {cmd && (

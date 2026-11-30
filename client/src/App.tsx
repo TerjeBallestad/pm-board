@@ -144,7 +144,8 @@ function BoardPage({
       {/* DD-039: the frame is the darkest level; the content sits on a panel inset 8px, radius 12. */}
       <div className="pm-app surface-app">
         <Sidebar view={view} projectId={projectId} onQuickOpen={() => setQuickOpen(true)} />
-        <main className="pm-panel surface-panel my-(--panel-inset) mr-(--panel-inset) flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl">
+        {/* Its 1px edge is the card level, as in Terje's accepted set (TASK-035, Q9). */}
+        <main className="pm-panel surface-panel my-(--panel-inset) mr-(--panel-inset) flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-(--bg-card)">
           <Topbar view={view} projectId={projectId} mode={mode} />
           <div className="pm-content flex-1 overflow-auto px-4 pt-4.5 pb-10">{main}</div>
         </main>

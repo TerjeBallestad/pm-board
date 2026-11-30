@@ -3,7 +3,7 @@ import { useBoardCtx } from '../BoardContext';
 import { collectNeedsYou, computeProjects, isResolvedStage, isTicket, KINDS, navCounts, projectProgress, ticketKind } from '../model';
 import { cx, monoDim } from '../classes';
 import { navigate } from '../router';
-import { KIND_COLOR } from './kinds';
+import { KIND_COLOR, sentence } from './kinds';
 
 // DD-039: view dots are grey; the sidebar's only colour is the kind dots.
 export const VIEWS = [
@@ -17,6 +17,9 @@ export const VIEWS = [
   // What the 1.x rail held: what needs you, and the activity (DD-039 has no rail that stays open).
   { view: 'activity', label: 'Activity', dot: 'outline' as const },
 ];
+/** "1 needs you", "2 need you": the Activity view's count, in words. */
+const needYou = (n: number) => `${n} ${n === 1 ? 'needs' : 'need'} you`;
+
 export type ViewName = (typeof VIEWS)[number]['view'] | 'project';
 
 export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; projectId?: string; onQuickOpen: () => void }) {
@@ -45,7 +48,7 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
           <StatusDot state={live ? 'live' : 'outline'} color={live ? 'var(--bg-green)' : 'var(--text-muted)'} size={7} />
         </span>
       </div>
-      <button className="mx-1 mb-3 flex h-(--control-sm) cursor-pointer items-center justify-between rounded-md border border-input bg-input px-2.5 text-body text-muted hover:bg-app-hover hover:text-primary" onClick={onQuickOpen}>
+      <button className="mx-1 mb-3 flex h-(--control-sm) cursor-pointer items-center justify-between rounded-md border border-input bg-input px-2.5 text-body text-muted hover:bg-panel-hover hover:text-primary" onClick={onQuickOpen}>
         <span>Search</span>
         <Kbd>⌘K</Kbd>
       </button>
@@ -53,7 +56,7 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
         {VIEWS.map((v) => (
           <NavRow
             key={v.view}
-            label={v.label}
+            label={v.view === 'activity' && counts.activity ? <span title={needYou(counts.activity)}>{v.label}</span> : v.label}
             count={v.view in counts ? counts[v.view] : null}
             active={view === v.view}
             dot={<StatusDot state={v.dot} color="var(--text-muted)" size={7} square />}
@@ -91,7 +94,7 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
         {KINDS.map((k) => (
           <NavRow
             key={k}
-            label={k}
+            label={sentence(k)}
             count={open.filter((i) => ticketKind(i) === k).length}
             active={kinds.has(k)}
             dot={<StatusDot state="solid" color={KIND_COLOR[k]} size={7} />}
@@ -145,7 +148,7 @@ export function Topbar({
       plans: `${counts.plans} in flight`,
       decisions: `${counts.decisions} · newest carry the weight`,
       glossary: `${counts.glossary} · one word, one meaning`,
-      activity: `${collectNeedsYou(board).length} need you`,
+      activity: needYou(collectNeedsYou(board).length),
     };
     left = (
       <>
@@ -155,7 +158,7 @@ export function Topbar({
     );
   }
   return (
-    <header className="pm-topbar flex h-(--topbar-h) shrink-0 items-center gap-3 border-b border-subtle px-4">
+    <header className="pm-topbar flex h-(--topbar-h) shrink-0 items-center gap-3 border-b border-(--bg-card) px-4">
       {left}
       <div className="ml-auto flex items-center gap-2.5">
         {view === 'project' && projectId && (

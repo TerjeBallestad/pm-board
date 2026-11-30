@@ -3,6 +3,7 @@ import { useBoardCtx } from '../BoardContext';
 import { displayTitle, ticketKind, type Board } from '../model';
 import { cx, emptyInline } from '../classes';
 import { navigate } from '../router';
+import { sentence } from './kinds';
 
 interface Candidate {
   id: string;
@@ -85,7 +86,7 @@ export function QuickOpen({ onClose }: { onClose: () => void }) {
             <button key={`${c.kind}:${c.id}`} data-selected={i === sel} className={cx('pm-qo-row flex min-h-(--control-md) w-full cursor-pointer items-center gap-3 rounded-sm border-0 px-2.5 text-left', i === sel ? 'bg-selected' : 'bg-transparent')} onMouseEnter={() => setSel(i)} onClick={() => choose(c)}>
               <span className="w-23 shrink-0 font-mono text-id text-muted">{c.id}</span>
               <span className="min-w-0 flex-1 truncate text-item">{c.title}</span>
-              <span className="text-tiny text-muted">{c.label}</span>
+              <span className="text-tiny text-muted">{sentence(c.label)}</span>
             </button>
           ))}
         </div>
