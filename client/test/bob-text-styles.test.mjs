@@ -1,7 +1,9 @@
 // Bob 1.2+ (DD-038): the dashboard sets type with one Bob text style per element (text-label,
 // text-note, text-heading, ...). A style sets the size, line height, letter spacing and weight
 // together, so a leading-*, tracking-* or font weight class next to it is a style Bob does not
-// have. `uppercase` and `font-mono` are the only type classes written next to a style.
+// have. `font-mono`, `italic` and `capitalize` are the only type classes written next to a style.
+// Bob 2.0 (DD-039): labels are sentence case, so no class sets `uppercase`; and `text-faint`
+// fails AA, so it is for placeholders and disabled text, which the dashboard does not set.
 //
 // The components carry their classes as string literals; app.css keeps element rules for the
 // markdown body, and those take their type from Bob's styles through @apply. This test reads both.
@@ -16,6 +18,9 @@
 //   quick-open key as `text-caption text-tiny`; the search button with `font-sans` before
 //   `text-body`; `.md h2` with `font-size: 16px` and `.md h3` as `@apply text-heading text-base`;
 //   the code block's colour back to #c9cbd4.
+// ## Verified red-green: 2026-11-30 (Bob 2.0) — the inbox group label back to `text-label
+//   text-muted uppercase` and the row age back to `text-tiny text-faint` fail 'no component sets
+//   uppercase or the faint grey', naming both files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -32,7 +37,7 @@ const files = (dir, pattern) =>
     return pattern.test(entry.name) ? [path] : [];
   });
 
-// Bob's text styles (Bob 1.4). A colour (text-muted) or an alignment (text-left) is not one.
+// Bob's text styles (Bob 2.0, the same names as 1.4). A colour (text-muted) or an alignment (text-left) is not one.
 const STYLES = 'micro|tiny|id|label|caption|note|figure|body|subhead|item|base|prose|heading|title|headline|display';
 const STYLE = new RegExp(`(?<![\\w-])text-(?:${STYLES})(?![\\w-])`, 'g');
 // Tailwind's weight, line-height and letter-spacing utilities, and text-doc (now text-display).
@@ -75,6 +80,13 @@ test('reads every component, and app.css is the only stylesheet', () => {
     files(SRC, /\.css$/).map((path) => relative(CLIENT, path)),
     ['src/app.css'],
   );
+});
+
+// Bob 2.0 (DD-039): sentence case, and no text in the faint grey (2.3:1 at best).
+const OFF_BOB_2 = /(?<![\w-])(?:uppercase|text-faint)(?![\w-])/g;
+
+test('no component sets uppercase or the faint grey as a class', () => {
+  assert.deepEqual(matches(OFF_BOB_2), []);
 });
 
 test('no component sets a weight, line height or letter spacing as a class', () => {
