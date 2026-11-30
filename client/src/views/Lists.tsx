@@ -399,6 +399,9 @@ export function ActivityView() {
     const e = board.items.find((i) => i.id === id) ?? board.plans.find((pl) => pl.id === id) ?? board.designs.find((d) => d.id === id);
     return e ? displayTitle(e) : id;
   };
+  // DD-041: one row per view is selected. The open record's needs-you row, or else its newest event.
+  const needIsOpen = needs.some((n) => n.refId === openId);
+  const openEvent = needIsOpen ? -1 : events.findIndex((ev) => ev.refId === openId);
   return (
     <div className={list}>
       {needs.length > 0 && (
@@ -419,7 +422,7 @@ export function ActivityView() {
       {events.length === 0 && <div className={emptyInline}>No activity yet.</div>}
       <div className="pm-activity flex flex-col">
         {events.map((ev, i) => (
-          <ListRow key={i} id={ev.refId} title={titleOf(ev.refId)} meta={activityMeta(ev)} age={shortTime(ev.when)} selected={openId === ev.refId} onClick={() => open(ev.refId)} />
+          <ListRow key={i} id={ev.refId} title={titleOf(ev.refId)} meta={activityMeta(ev)} age={shortTime(ev.when)} selected={i === openEvent} onClick={() => open(ev.refId)} />
         ))}
       </div>
     </div>

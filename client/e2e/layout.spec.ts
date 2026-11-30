@@ -1,9 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-// DD-039's layout in pm-board, on Bob 2.0's tokens (2.1's selected state and IconButton, DD-041): the frame and the inset panel, no rail, the
-// kanban's columns, the floating detail panel and its motion, quick open, kind marks, done items
-// and reduced motion. Values are read from the computed style, so a token that stops resolving
-// (Bob 2.0 removed many) fails here too.
+// DD-039's layout in pm-board, on Bob 2.0's tokens, with 2.1's selected state and IconButton
+// (DD-041): the frame and the inset panel, no rail, the kanban's columns, the floating detail
+// panel and its motion, quick open, kind marks, done items and reduced motion. Values are read
+// from the computed style, so a token that stops resolving (Bob 2.0 removed many) fails here too.
 //
 // ## Verified red-green: 2026-11-30 (Bob 2.0) — seven breaks at once fail all seven tests, each at
 //   its own line: the panel without its right inset; the kanban back on minmax(240px, 1fr)
@@ -143,46 +143,66 @@ async function expectNotSelected(l: Locator) {
   await expect(l).not.toHaveAttribute('aria-current', /.*/);
   await expect(l).toHaveCSS('background-image', 'none');
 }
+/** `l` is the one selected element in the view, and its id takes the secondary grey: on the tint
+ *  the meta grey would fail AA. */
+async function expectOnlySelected(page: Page, l: Locator, id: string) {
+  await expectSelected(l);
+  await expect(page.locator('.pm-content [aria-current]')).toHaveCount(1);
+  await expect(l.getByText(id, { exact: true })).toHaveCSS('color', 'rgb(158, 159, 162)');
+}
+const rowOf = (page: Page, id: string) => page.locator('.pm-content .list-row', { has: page.locator('.list-row-id', { hasText: new RegExp(`^${id}$`) }) });
 
 test('the open record is selected on the kanban, and only while it is open', async ({ page }) => {
   await page.goto(`${B}/tickets?open=SB-002`);
   await expect(page.locator('.pm-slide')).toBeVisible();
-  await expectSelected(cardOf(page, 'SB-002'));
+  await expectOnlySelected(page, cardOf(page, 'SB-002'), 'SB-002');
   await expectNotSelected(cardOf(page, 'SB-001'));
-  await expect(page.locator('.pm-kanban [aria-current]')).toHaveCount(1);
-  // On the tint the meta grey would fail AA: the id takes the secondary grey.
-  await expect(cardOf(page, 'SB-002').locator('.pm-card-id')).toHaveCSS('color', 'rgb(158, 159, 162)');
   await page.keyboard.press('Escape');
   await expect(page.locator('.pm-slide')).toHaveCount(0);
   await expectNotSelected(cardOf(page, 'SB-002'));
 });
 
-test('the open record is selected in a list, and moves with the panel', async ({ page }) => {
-  const row = (id: string) => page.locator('.pm-content .list-row', { has: page.locator('.list-row-id', { hasText: new RegExp(`^${id}$`) }) });
+test('the open record is selected in each list, and moves with the open key', async ({ page }) => {
   await page.goto(`${B}/inbox?open=SB-001`);
-  await expectSelected(row('SB-001'));
-  await expectNotSelected(row('SB-003'));
-  await expect(row('SB-001').locator('.list-row-id')).toHaveCSS('color', 'rgb(158, 159, 162)');
-  // Another open record moves the selection.
+  await expectOnlySelected(page, rowOf(page, 'SB-001'), 'SB-001');
+  await expectNotSelected(rowOf(page, 'SB-003'));
   await page.goto(`${B}/inbox?open=SB-003`);
-  await expectSelected(row('SB-003'));
-  await expectNotSelected(row('SB-001'));
+  await expectOnlySelected(page, rowOf(page, 'SB-003'), 'SB-003');
+  await expectNotSelected(rowOf(page, 'SB-001'));
+  await page.goto(`${B}/documents?open=SDD-001`);
+  await expectOnlySelected(page, rowOf(page, 'SDD-001'), 'SDD-001');
   await page.goto(`${B}/plans?open=PLAN-001`);
-  await expectSelected(row('PLAN-001'));
-  await page.goto(`${B}/activity?open=SB-001`);
-  await expectSelected(page.locator('.pm-activity .list-row', { hasText: 'SB-001' }).first());
+  await expectOnlySelected(page, rowOf(page, 'PLAN-001'), 'PLAN-001');
+  // Decision rows are built by hand, with Bob's list-row-selected class.
   await page.goto(`${B}/decisions?open=DD-001`);
-  await expectSelected(page.locator('.pm-content [aria-current="true"]', { hasText: 'DD-001' }));
+  await expectOnlySelected(page, page.locator('.pm-content button', { hasText: 'DD-001' }), 'DD-001');
+  await page.goto(`${B}/glossary?open=TERM-001`);
+  await expectOnlySelected(page, page.locator('.pm-content .card', { hasText: 'TERM-001' }), 'TERM-001');
+});
+
+test('Activity selects one row for the open record: its newest event', async ({ page }) => {
+  // PLAN-001 has two events, the progress notes on its two tasks.
+  await page.goto(`${B}/activity?open=PLAN-001`);
+  const rows = page.locator('.pm-activity .list-row', { hasText: 'PLAN-001' });
+  await expect(rows).toHaveCount(2);
+  await expectOnlySelected(page, rows.first(), 'PLAN-001');
+  await expectNotSelected(rows.nth(1));
+  // A record with a needs-you row: that row is the one.
+  await page.goto(`${B}/activity?open=SB-002`);
+  await expectOnlySelected(page, page.locator('.pm-needs .list-row', { hasText: 'SB-002' }), 'SB-002');
 });
 
 test('the open record is selected on the project map: its card, or its button in the strips', async ({ page }) => {
   await page.goto(`${B}/project/SPRINT-001?open=SB-001`);
   const frontier = page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: 'Frontier' }) });
-  await expectSelected(frontier.locator('.pm-card', { has: page.locator('.pm-card-id', { hasText: /^SB-001$/ }) }));
-  await expectNotSelected(frontier.locator('.pm-card', { has: page.locator('.pm-card-id', { hasText: /^SB-002$/ }) }));
+  const card = (id: string) => frontier.locator('.pm-card', { has: page.locator('.pm-card-id', { hasText: new RegExp(`^${id}$`) }) });
+  await expectOnlySelected(page, card('SB-001'), 'SB-001');
+  await expectNotSelected(card('SB-002'));
+  // The strip buttons are built by hand, with Bob's card-selected class.
   await page.goto(`${B}/project/SPRINT-001?open=SDD-001`);
-  await expectSelected(page.locator('.pm-exec-strip button', { hasText: 'SDD-001' }));
-  await expect(page.locator('.pm-content [aria-current]')).toHaveCount(1);
+  await expectOnlySelected(page, page.locator('.pm-exec-strip button', { hasText: 'SDD-001' }), 'SDD-001');
+  await page.goto(`${B}/project/SPRINT-001?open=PLAN-001`);
+  await expectOnlySelected(page, page.locator('.pm-exec-strip button', { hasText: 'PLAN-001' }), 'PLAN-001');
 });
 
 test('quick open fades in from 98% scale, and the selected row takes the selected fill', async ({ page }) => {

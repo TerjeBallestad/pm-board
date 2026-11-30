@@ -37,7 +37,8 @@
     "tasks": [
       { "id": "TASK-001", "title": "Task 1: make it", "status": "done", "passes": true, "steps": ["cut", "glue"],
         "progressNotes": [ { "text": "made it", "timestamp": "2026-11-04T10:00:00.000Z" } ] },
-      { "id": "TASK-002", "title": "Task 2: paint it", "status": "pending" } ],
+      { "id": "TASK-002", "title": "Task 2: paint it", "status": "pending",
+        "progressNotes": [{ "text": "primed it", "timestamp": "2026-11-03T09:00:00.000Z" }] } ],
     "createdAt": "2026-10-12T12:00:00.000Z", "updatedAt": "2026-11-04T10:00:00.000Z" } ],
   "sprints": [ { "id": "SPRINT-001", "name": "Widget project", "problemStatement": "Every board has a widget", "status": "active",
     "body": "Decisions log.", "createdAt": "2026-10-01T12:00:00.000Z" } ],
