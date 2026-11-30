@@ -1,0 +1,64 @@
+// pm-board's card for a record on a kanban or the project map (DD-040). Bob 2.0 has no TicketCard:
+// it gives a general Card, and pm-board builds this one from it with Bob's parts, text styles and
+// roles. The kinds, priorities and their colours are pm-board's (kinds.tsx).
+//
+// DD-039: the id and the kind word are grey; the kind shows only as the 7px mark before the id.
+// Priority is grey, except urgent and critical. A blocked chip keeps its orange. A done card is
+// at 50% opacity, and at full opacity under the pointer.
+import type { ReactNode } from 'react';
+import { Card, Chip, ProgressBar } from '@terjeballestad/bob';
+import { cx } from '../classes';
+import { KindMark, priorityTone, type MarkKind } from './kinds';
+
+export interface TicketCardProps {
+  id: string;
+  /** The kind for the mark. */
+  kind: MarkKind | null;
+  /** The grey kind word after the id: grill, map, plan, ... */
+  label?: string | null;
+  title: ReactNode;
+  age?: string | null;
+  priority?: string | null;
+  blocked?: string | null;
+  note?: string | null;
+  progress?: { done: number; total: number };
+  /** Done: 50% opacity, full under the pointer. */
+  done?: boolean;
+  /** More lines under the title: the project map's claim and waits-on chips. */
+  children?: ReactNode;
+  onClick: () => void;
+}
+
+export function TicketCard({ id, kind, label, title, age, priority, blocked, note, progress, done, children, onClick }: TicketCardProps) {
+  return (
+    <Card onClick={onClick} className={cx('pm-card', done && 'opacity-50 hover:opacity-100')}>
+      <div className="mb-1 flex items-baseline gap-2">
+        <KindMark kind={kind} />
+        <span className="pm-card-id font-mono text-id text-muted">{id}</span>
+        {label && <span className="text-micro text-muted capitalize">{label}</span>}
+        {priority && <span className={cx('text-micro capitalize', priorityTone(priority))}>{priority}</span>}
+        {age && <span className="ml-auto font-mono text-tiny text-muted">{age}</span>}
+      </div>
+      <div className="pm-card-title text-item text-primary">{title}</div>
+      {(blocked || note || progress) && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {blocked && (
+            <Chip mono tone="orange">
+              {blocked}
+            </Chip>
+          )}
+          {note && <span className="text-caption text-muted">{note}</span>}
+          {progress && (
+            <>
+              <ProgressBar value={progress.done} max={progress.total} width="auto" color="var(--bg-green)" style={{ flex: 1, minWidth: 40 }} label="Tasks done" />
+              <span className="font-mono text-tiny text-secondary">
+                {progress.done}/{progress.total}
+              </span>
+            </>
+          )}
+        </div>
+      )}
+      {children}
+    </Card>
+  );
+}
