@@ -257,7 +257,7 @@ export function DecisionsView() {
   const groups = decisionGroups(decisions);
   const newest = groups.thisWeek[0];
   const row = (d: Item, faded: boolean) => (
-    <button key={d.id} className={cx(plainButton, hoverRow, 'flex w-full items-baseline gap-3 px-1 py-1.5', faded && 'opacity-72')} onClick={() => open(d.id)}>
+    <button key={d.id} className={cx(plainButton, hoverRow, 'flex min-h-(--row-h) w-full items-center gap-3 px-3', faded && 'opacity-72')} onClick={() => open(d.id)}>
       <span className={ddId}>{d.id}</span>
       <span className="flex-1 text-base text-secondary">{displayTitle(d)}</span>
       <span className={age}>{shortTime(d.updatedAt || d.createdAt)}</span>

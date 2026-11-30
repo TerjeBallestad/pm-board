@@ -132,7 +132,7 @@ export function Topbar({
       <>
         <span className="truncate text-heading">{p?.name || 'Project'}</span>
         {p && (
-          <button className="cursor-pointer border-0 bg-transparent font-mono text-caption text-accent" onClick={() => open(p.id)}>
+          <button className="cursor-pointer border-0 bg-transparent font-mono text-id text-muted hover:text-primary" onClick={() => open(p.id)}>
             {p.id} ↗
           </button>
         )}
