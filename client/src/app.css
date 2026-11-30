@@ -16,6 +16,9 @@
   html, body, #root { height: 100%; }
   body { margin: 0; background: var(--bg-app); color: var(--text-primary); font-family: var(--sans); }
   button { font: inherit; color: inherit; }
+  /* BOB GAP: the browser sets <strong> and <b> at 700, and DD-039 has no 700. Bob's base.css
+     should own this rule; until it does, bold text is Bob's semibold. */
+  strong, b { font-weight: var(--fw-semibold); }
 }
 
 /* ── Frame: the sidebar and the content panel, and how they fold ──── */
@@ -51,6 +54,8 @@
 /* mdToHtml writes plain HTML, so these are element rules. Type comes from Bob's text styles
    through @apply, every other value from Bob's tokens. */
 .md { @apply text-prose; color: var(--text-reading); overflow-wrap: anywhere; }
+/* DD-039: reading text sits in a 640 to 700px column, while rows and cards use the full width. */
+.md { max-width: 700px; }
 .md p { margin: 0 0 12px; }
 .md h1, .md h2, .md h3, .md h4 { margin: 18px 0 8px; }
 .md h1 { @apply text-headline; }
