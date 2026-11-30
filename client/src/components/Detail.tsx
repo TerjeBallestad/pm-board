@@ -15,7 +15,7 @@ import {
   unresolvedBlockers,
   type EntityKind,
 } from '../model';
-import { Avatar, Button, Chip, SectionLabel, StatusDot } from '@terjeballestad/bob';
+import { Avatar, Button, Chip, IconButton, SectionLabel, StatusDot } from '@terjeballestad/bob';
 import { cardId, check, cx, dimText, doneItem, emptyInline, files, hoverRow, monoDim, plainButton, section, waitChip } from '../classes';
 import { itemKind, KindMark, sentence, type MarkKind } from './kinds';
 import { relativeTime } from '../time';
@@ -140,13 +140,15 @@ function Header({
       {sub && <span className={dimText}>{sub}</span>}
       <div className="ml-auto flex items-center gap-1.5">
         {cmd && (
-          <Button size="sm" variant="primary" onClick={copy} title={cmd}>
-            ⧉ Start
+          // DD-041: the glyph sits in Button's 14px icon slot. It is a placeholder until SB-028.
+          <Button size="sm" variant="primary" icon="⧉" onClick={copy} title={cmd}>
+            Start
           </Button>
         )}
-        <button className="modal-close px-1" onClick={close} aria-label="Close">
+        {/* DD-041: an icon-only control is Bob's IconButton. The × is a placeholder until SB-028. */}
+        <IconButton aria-label="Close" onClick={close}>
           ×
-        </button>
+        </IconButton>
       </div>
     </div>
   );

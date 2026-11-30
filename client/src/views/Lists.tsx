@@ -147,7 +147,7 @@ export function TicketsView({ projectId }: { projectId?: string }) {
 }
 
 export function InboxView() {
-  const { board, search, kinds, open } = useBoardCtx();
+  const { board, search, kinds, open, openId } = useBoardCtx();
   const index = byId(board.items);
   const items = board.items
     .filter((i) => isTicket(i, board.config) && i.stage === 'inbox')
@@ -174,6 +174,7 @@ export function InboxView() {
             title={displayTitle(t)}
             meta={meta.length ? <span className="inline-flex items-center gap-2">{meta}</span> : undefined}
             age={shortTime(t.createdAt)}
+            selected={openId === t.id}
             onClick={() => open(t.id)}
           />
         );
@@ -183,12 +184,12 @@ export function InboxView() {
 }
 
 export function DocumentsView() {
-  const { board, search, open } = useBoardCtx();
+  const { board, search, open, openId } = useBoardCtx();
   const designs = board.designs.filter((d) => matchesSearch(d, search)).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   const row = (d: Design) => {
     const linked = (d.linkedItems || d.itemIds || []).length;
     return (
-      <ListRow key={d.id} id={d.id} title={displayTitle(d)} meta={linked ? `${linked} linked` : undefined} age={shortTime(d.updatedAt)} done={d.stage === 'done'} onClick={() => open(d.id)} />
+      <ListRow key={d.id} id={d.id} title={displayTitle(d)} meta={linked ? `${linked} linked` : undefined} age={shortTime(d.updatedAt)} done={d.stage === 'done'} selected={openId === d.id} onClick={() => open(d.id)} />
     );
   };
   // DD-039: done items sit in their own group below the open ones.
@@ -214,7 +215,7 @@ export function DocumentsView() {
 }
 
 export function PlansView() {
-  const { board, search, open } = useBoardCtx();
+  const { board, search, open, openId } = useBoardCtx();
   const plans = board.plans.filter((p) => matchesSearch(p, search));
   if (!plans.length) return <Empty>No plans.</Empty>;
   const sprintName = (id?: string | null) => board.sprints.find((s) => s.id === id)?.name ?? null;
@@ -223,7 +224,7 @@ export function PlansView() {
     const { done, total } = taskProgress(p);
     const meta = [total ? `${done}/${total} tasks` : '', sprintName(p.sprintId) ?? ''].filter(Boolean).join(' · ');
     return (
-      <ListRow key={p.id} id={p.id} title={displayTitle(p)} meta={meta || undefined} age={shortTime(p.updatedAt)} done={p.stage === 'done'} onClick={() => open(p.id)} />
+      <ListRow key={p.id} id={p.id} title={displayTitle(p)} meta={meta || undefined} age={shortTime(p.updatedAt)} done={p.stage === 'done'} selected={openId === p.id} onClick={() => open(p.id)} />
     );
   };
   const active = plans.filter((p) => p.stage !== 'done');
@@ -247,7 +248,7 @@ export function PlansView() {
 }
 
 export function DecisionsView() {
-  const { board, search, open } = useBoardCtx();
+  const { board, search, open, openId } = useBoardCtx();
   const q = search.toLowerCase();
   const decisions = board.items
     .filter((i) => i.type === 'decision')
@@ -256,8 +257,14 @@ export function DecisionsView() {
   if (!decisions.length) return <Empty>No decisions found.</Empty>;
   const groups = decisionGroups(decisions);
   const newest = groups.thisWeek[0];
+  // DD-041: the open decision's row takes Bob's selected row tint, as a ListRow does.
   const row = (d: Item, faded: boolean) => (
-    <button key={d.id} className={cx(plainButton, hoverRow, 'flex min-h-(--row-h) w-full items-center gap-3 px-3', faded && 'opacity-72')} onClick={() => open(d.id)}>
+    <button
+      key={d.id}
+      className={cx(plainButton, hoverRow, 'flex min-h-(--row-h) w-full items-center gap-3 px-3', faded && 'opacity-72', openId === d.id && 'list-row-selected')}
+      aria-current={openId === d.id || undefined}
+      onClick={() => open(d.id)}
+    >
       <span className={ddId}>{d.id}</span>
       <span className="flex-1 text-base text-secondary">{displayTitle(d)}</span>
       <span className={age}>{shortTime(d.updatedAt || d.createdAt)}</span>
@@ -268,7 +275,7 @@ export function DecisionsView() {
       {groups.thisWeek.length > 0 && <div className={groupLabel}>This week</div>}
       {groups.thisWeek.map((d) =>
         d === newest ? (
-          <Card key={d.id} className={featured} onClick={() => open(d.id)}>
+          <Card key={d.id} className={featured} selected={openId === d.id} onClick={() => open(d.id)}>
             <div className={ddHead}>
               <span className={ddId}>{d.id}</span>
               <span className={featuredTitle}>{displayTitle(d)}</span>
@@ -301,7 +308,7 @@ export function DecisionsView() {
 }
 
 export function GlossaryView() {
-  const { board, search, open, terms } = useBoardCtx();
+  const { board, search, open, openId, terms } = useBoardCtx();
   const q = search.toLowerCase();
   const list = board.items
     .filter((i) => i.type === 'term')
@@ -324,7 +331,7 @@ export function GlossaryView() {
       {list.map((t) => {
         const signpost = terms?.terms.get(t.id)?.kind === 'signpost';
         return (
-          <Card key={t.id} className={featured} onClick={() => open(t.id)}>
+          <Card key={t.id} className={featured} selected={openId === t.id} onClick={() => open(t.id)}>
             <div className={ddHead}>
               <span className={ddId}>{t.id}</span>
               <span className={featuredTitle}>{t.title}</span>
@@ -385,7 +392,7 @@ function activityMeta(ev: { author: string; verb: string; text: string; refId: s
 
 /** What the 1.x rail held (DD-039 has no rail that stays open): what needs you, then the activity. */
 export function ActivityView() {
-  const { board, open } = useBoardCtx();
+  const { board, open, openId } = useBoardCtx();
   const needs = collectNeedsYou(board);
   const events = collectActivity(board);
   const titleOf = (id: string) => {
@@ -401,7 +408,7 @@ export function ActivityView() {
           </SectionLabel>
           <div className="pm-needs mb-4.5 flex flex-col">
             {needs.map((n) => (
-              <ListRow key={n.refId} id={n.refId} title={titleOf(n.refId)} meta={n.label.replace(/ on$/, '')} onClick={() => open(n.refId)} />
+              <ListRow key={n.refId} id={n.refId} title={titleOf(n.refId)} meta={n.label.replace(/ on$/, '')} selected={openId === n.refId} onClick={() => open(n.refId)} />
             ))}
           </div>
         </>
@@ -412,7 +419,7 @@ export function ActivityView() {
       {events.length === 0 && <div className={emptyInline}>No activity yet.</div>}
       <div className="pm-activity flex flex-col">
         {events.map((ev, i) => (
-          <ListRow key={i} id={ev.refId} title={titleOf(ev.refId)} meta={activityMeta(ev)} age={shortTime(ev.when)} onClick={() => open(ev.refId)} />
+          <ListRow key={i} id={ev.refId} title={titleOf(ev.refId)} meta={activityMeta(ev)} age={shortTime(ev.when)} selected={openId === ev.refId} onClick={() => open(ev.refId)} />
         ))}
       </div>
     </div>

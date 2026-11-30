@@ -5,8 +5,13 @@
 // DD-039: the id and the kind word are grey; the kind shows only as the 7px mark before the id.
 // Priority is grey, except urgent and critical. A blocked chip keeps its orange. A done card is
 // at 50% opacity, and at full opacity under the pointer.
+//
+// DD-041: the card of the record open in the detail panel is selected (Bob's Card `selected`: the
+// 18% tint and aria-current). The card reads the open key itself, so every kanban and project map
+// card shows it.
 import type { ReactNode } from 'react';
 import { Card, Chip, ProgressBar } from '@terjeballestad/bob';
+import { useBoardCtx } from '../BoardContext';
 import { cx } from '../classes';
 import { KindMark, priorityTone, sentence, type MarkKind } from './kinds';
 
@@ -30,8 +35,9 @@ export interface TicketCardProps {
 }
 
 export function TicketCard({ id, kind, label, title, age, priority, blocked, note, progress, done, children, onClick }: TicketCardProps) {
+  const { openId } = useBoardCtx();
   return (
-    <Card onClick={onClick} className={cx('pm-card', done && 'opacity-50 hover:opacity-100')}>
+    <Card onClick={onClick} selected={openId === id} className={cx('pm-card', done && 'opacity-50 hover:opacity-100')}>
       <div className="mb-1 flex items-baseline gap-2">
         <KindMark kind={kind} />
         <span className="pm-card-id font-mono text-id text-muted">{id}</span>

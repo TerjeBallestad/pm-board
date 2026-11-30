@@ -108,7 +108,7 @@ test('a plan shows its tasks with their notes', async ({ page }) => {
 test('Start copies the configured command', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(`${B}/tickets?open=SB-001`);
-  await page.getByRole('button', { name: '⧉ Start' }).click();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
   // Bob 1.0's toast (DD-036) is a dialog named by its title, in the Notifications region.
   const notifications = page.getByRole('region', { name: 'Notifications' });
   const copied = notifications.getByRole('dialog', { name: 'Copied: /work SB-001' });
@@ -125,7 +125,7 @@ test('a failed copy shows an error toast that stays until closed', async ({ page
     navigator.clipboard.writeText = () => Promise.reject(new Error('denied'));
   });
   await page.goto(`${B}/tickets?open=SB-001`);
-  await page.getByRole('button', { name: '⧉ Start' }).click();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
   const failed = page.getByRole('dialog', { name: 'Could not copy to the clipboard' });
   await expect(failed).toBeVisible();
   await expect(failed).toHaveClass(/\btoast-error\b/);
@@ -140,13 +140,17 @@ test("Bob's component classes come from the app's Tailwind build and win over it
   // DD-031: app.css imports @terjeballestad/bob/tailwind.css. Its button rule sits in @layer base;
   // unlayered, `button { font: inherit; color: inherit }` would beat Bob's btn and nav-row classes.
   await page.goto(`${B}/tickets?open=SB-001`);
-  const start = page.getByRole('button', { name: '⧉ Start' });
+  const start = page.getByRole('button', { name: 'Start', exact: true });
   await expect(start).toHaveClass(/\bbtn btn-sm btn-primary\b/);
-  // Bob 2.0 (DD-039): btn-sm is 12px on a 28px control, text on the accent is the frame grey, and
+  // Bob 2.1 (DD-041): btn-sm is 12px on a 28px control, primary is indigo 8 with white text, its
+  // glyph sits in the 14px icon slot (hidden from screen readers, so the name is "Start"), and
   // the selected nav row is 13px and keeps its 500 weight.
   await expect(start).toHaveCSS('font-size', '12px');
   await expect(start).toHaveCSS('height', '28px');
-  await expect(start).toHaveCSS('color', 'rgb(15, 15, 18)');
+  await expect(start).toHaveCSS('background-color', 'rgb(76, 86, 192)');
+  await expect(start).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(start.locator('.btn-icon')).toHaveAttribute('aria-hidden', 'true');
+  await expect(start.locator('.btn-icon')).toHaveText('⧉');
   const active = page.locator('.pm-nav .nav-row-active');
   await expect(active).toHaveCSS('font-size', '13px');
   await expect(active).toHaveCSS('font-weight', '500');

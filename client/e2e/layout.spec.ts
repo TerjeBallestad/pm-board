@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-// DD-039's layout in pm-board, on Bob 2.0's tokens: the frame and the inset panel, no rail, the
+// DD-039's layout in pm-board, on Bob 2.0's tokens (2.1's selected state and IconButton, DD-041): the frame and the inset panel, no rail, the
 // kanban's columns, the floating detail panel and its motion, quick open, kind marks, done items
 // and reduced motion. Values are read from the computed style, so a token that stops resolving
 // (Bob 2.0 removed many) fails here too.
@@ -112,6 +112,11 @@ test('the detail panel floats inset 8px, slides in over 180ms and out over 120ms
   await expect(mark).toHaveAttribute('data-kind', 'grill');
   expect((await mark.boundingBox())!.width).toBe(8);
   await expect(panel.locator('.pm-detail-id')).toHaveCSS('color', 'rgb(144, 145, 147)');
+  // DD-041: the close × is Bob's IconButton, a 28px ghost square named Close.
+  const closeButton = panel.getByRole('button', { name: 'Close', exact: true });
+  await expect(closeButton).toHaveClass(/\bicon-btn icon-btn-sm\b/);
+  expect((await closeButton.boundingBox())!.width).toBe(28);
+  await expect(closeButton).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
   // Watch the panel close: it plays slide-out, then goes.
   const seen = page.evaluate(
     () =>
@@ -124,6 +129,60 @@ test('the detail panel floats inset 8px, slides in over 180ms and out over 120ms
   await page.keyboard.press('Escape');
   expect(await seen).toBe('slide-out 0.12s');
   await expect(panel).toHaveCount(0);
+});
+
+// DD-041: the record open in the detail panel shows as selected where it sits: Bob's 18% selection
+// tint and aria-current, on the kanban, in a list and on the project map. The tint is a background
+// image over the card or row fill, so hover keeps it.
+const TINT = 'linear-gradient(rgba(123, 131, 235, 0.18), rgba(123, 131, 235, 0.18))';
+async function expectSelected(l: Locator) {
+  await expect(l).toHaveAttribute('aria-current', 'true');
+  await expect(l).toHaveCSS('background-image', TINT);
+}
+async function expectNotSelected(l: Locator) {
+  await expect(l).not.toHaveAttribute('aria-current', /.*/);
+  await expect(l).toHaveCSS('background-image', 'none');
+}
+
+test('the open record is selected on the kanban, and only while it is open', async ({ page }) => {
+  await page.goto(`${B}/tickets?open=SB-002`);
+  await expect(page.locator('.pm-slide')).toBeVisible();
+  await expectSelected(cardOf(page, 'SB-002'));
+  await expectNotSelected(cardOf(page, 'SB-001'));
+  await expect(page.locator('.pm-kanban [aria-current]')).toHaveCount(1);
+  // On the tint the meta grey would fail AA: the id takes the secondary grey.
+  await expect(cardOf(page, 'SB-002').locator('.pm-card-id')).toHaveCSS('color', 'rgb(158, 159, 162)');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pm-slide')).toHaveCount(0);
+  await expectNotSelected(cardOf(page, 'SB-002'));
+});
+
+test('the open record is selected in a list, and moves with the panel', async ({ page }) => {
+  const row = (id: string) => page.locator('.pm-content .list-row', { has: page.locator('.list-row-id', { hasText: new RegExp(`^${id}$`) }) });
+  await page.goto(`${B}/inbox?open=SB-001`);
+  await expectSelected(row('SB-001'));
+  await expectNotSelected(row('SB-003'));
+  await expect(row('SB-001').locator('.list-row-id')).toHaveCSS('color', 'rgb(158, 159, 162)');
+  // Another open record moves the selection.
+  await page.goto(`${B}/inbox?open=SB-003`);
+  await expectSelected(row('SB-003'));
+  await expectNotSelected(row('SB-001'));
+  await page.goto(`${B}/plans?open=PLAN-001`);
+  await expectSelected(row('PLAN-001'));
+  await page.goto(`${B}/activity?open=SB-001`);
+  await expectSelected(page.locator('.pm-activity .list-row', { hasText: 'SB-001' }).first());
+  await page.goto(`${B}/decisions?open=DD-001`);
+  await expectSelected(page.locator('.pm-content [aria-current="true"]', { hasText: 'DD-001' }));
+});
+
+test('the open record is selected on the project map: its card, or its button in the strips', async ({ page }) => {
+  await page.goto(`${B}/project/SPRINT-001?open=SB-001`);
+  const frontier = page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: 'Frontier' }) });
+  await expectSelected(frontier.locator('.pm-card', { has: page.locator('.pm-card-id', { hasText: /^SB-001$/ }) }));
+  await expectNotSelected(frontier.locator('.pm-card', { has: page.locator('.pm-card-id', { hasText: /^SB-002$/ }) }));
+  await page.goto(`${B}/project/SPRINT-001?open=SDD-001`);
+  await expectSelected(page.locator('.pm-exec-strip button', { hasText: 'SDD-001' }));
+  await expect(page.locator('.pm-content [aria-current]')).toHaveCount(1);
 });
 
 test('quick open fades in from 98% scale, and the selected row takes the selected fill', async ({ page }) => {

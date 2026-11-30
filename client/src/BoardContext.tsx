@@ -7,6 +7,8 @@ interface BoardCtx {
   board: Board;
   terms: TermIndex | null;
   live: boolean;
+  /** The key of the record open in the detail panel (?open=KEY), or null. */
+  openId: string | null;
   /** Open a record's detail panel by its key (?open=KEY). */
   open: (id: string) => void;
   close: () => void;
@@ -25,12 +27,14 @@ export function BoardProvider({
   board,
   terms,
   live,
+  openId,
   toast,
   children,
 }: {
   board: Board;
   terms: TermIndex | null;
   live: boolean;
+  openId: string | null;
   toast: (text: string, error?: boolean) => void;
   children: ReactNode;
 }) {
@@ -49,8 +53,8 @@ export function BoardProvider({
     [],
   );
   const value = useMemo(
-    () => ({ board, terms, live, open, close, search, setSearch, kinds, toggleKind, toast }),
-    [board, terms, live, open, close, search, kinds, toggleKind, toast],
+    () => ({ board, terms, live, openId, open, close, search, setSearch, kinds, toggleKind, toast }),
+    [board, terms, live, openId, open, close, search, kinds, toggleKind, toast],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -140,7 +140,7 @@ function BoardPage({
     }
   })();
   return (
-    <BoardProvider board={state.board} terms={terms} live={state.live} toast={notify}>
+    <BoardProvider board={state.board} terms={terms} live={state.live} openId={openId} toast={notify}>
       {/* DD-039: the frame is the darkest level; the content sits on a panel inset 8px, radius 12. */}
       <div className="pm-app surface-app">
         <Sidebar view={view} projectId={projectId} onQuickOpen={() => setQuickOpen(true)} />

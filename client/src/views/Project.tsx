@@ -31,7 +31,7 @@ const pcardFoot = 'mt-2 flex flex-wrap items-center gap-1.5';
 
 /** A project: its destination and progress, then the map (frontier / blocked / resolved) or its kanban. */
 export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' }) {
-  const { board, search, kinds, open } = useBoardCtx();
+  const { board, search, kinds, open, openId } = useBoardCtx();
   const [expanded, setExpanded] = useState(false);
   const p = computeProjects(board).find((x) => x.id === id);
   if (!p) return <div className={empty}>Project not found — it may have been archived.</div>;
@@ -74,6 +74,8 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
       </button>
     ) : null;
   const index = byId(board.items);
+  // DD-041: the open record's button in the strips takes Bob's selected card tint, as a TicketCard does.
+  const isOpen = (key: string) => openId === key;
 
   return (
     <>
@@ -82,7 +84,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
         <div className={execStrip}>
           <span className={execLabel}>Documents</span>
           {cap(designs).map((d) => (
-            <button key={d.id} className={cx(exec, d.stage === 'done' && doneItem)} onClick={() => open(d.id)}>
+            <button key={d.id} aria-current={isOpen(d.id) || undefined} className={cx(exec, d.stage === 'done' && doneItem, isOpen(d.id) && 'card-selected')} onClick={() => open(d.id)}>
               <span className={execId}>{d.id}</span>
               <span className={execTitle}>{displayTitle(d)}</span>
             </button>
@@ -96,7 +98,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
           {cap(plans).map((pl) => {
             const prog = taskProgress(pl);
             return (
-              <button key={pl.id} className={cx(exec, pl.stage === 'done' && doneItem)} onClick={() => open(pl.id)}>
+              <button key={pl.id} aria-current={isOpen(pl.id) || undefined} className={cx(exec, pl.stage === 'done' && doneItem, isOpen(pl.id) && 'card-selected')} onClick={() => open(pl.id)}>
                 <span className={execId}>{pl.id}</span>
                 <span className={execTitle}>{displayTitle(pl)}</span>
                 <ProgressBar value={prog.done} max={Math.max(prog.total, 1)} width={40} height={3} color="var(--bg-green)" />
