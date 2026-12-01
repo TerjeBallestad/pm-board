@@ -254,8 +254,9 @@ function ItemDetail({ item }: { item: Item }) {
         {item.assignee && (
           <div className={chipsRow}>
             <span className={chipsLabel}>claimed</span>
-            <Chip mono tone="claim">
-              <IconText icon={Flag} label="Claimed by">{item.assignee}</IconText>
+            {/* The word "claimed" before the chip names it, so the flag is decorative here. */}
+            <Chip mono tone="claim" className="pm-claim-chip inline-flex items-center">
+              <IconText icon={Flag}>{item.assignee}</IconText>
             </Chip>
             <span className={dimText}>{relativeTime(item.assignedAt)}</span>
           </div>

@@ -53,7 +53,7 @@ export function TicketCard({ id, kind, label, title, age, priority, blocked, not
       {(blocked || note || progress) && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {blocked && (
-            <Chip mono tone="orange">
+            <Chip mono tone="orange" className="pm-blocked-chip inline-flex items-center">
               <IconText icon={Ban} label="Blocked by">{blocked}</IconText>
             </Chip>
           )}

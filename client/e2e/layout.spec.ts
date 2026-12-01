@@ -274,6 +274,8 @@ test("the board's other marks are Lucide icons at 14px in their label's colour",
   await expectOutlineIcon(chipBan, 14);
   await expect(chipBan).toHaveClass(/lucide-ban/);
   await expect(chipBan).toHaveCSS('color', ORANGE);
+  // The 14px icon does not grow the chip: it keeps a mono chip's 18px.
+  expect((await cardOf(page, 'SB-003').locator('.chip').boundingBox())!.height).toBe(18);
   // The sidebar's live mark is Bob's live shape once the event stream is open.
   await expect(page.locator('[data-live="true"] svg.status-shape-live')).toHaveAttribute('aria-label', 'Live');
   await page.goto(`${B}/inbox`);
@@ -300,6 +302,23 @@ test('an Activity event on a done record fades to 72%, and to full under the poi
   await expect(sb1.locator('..')).toHaveClass(/pm-activity/);
   await faded.hover();
   await expect(faded).toHaveCSS('opacity', '1');
+  // Focused from the keyboard, with the pointer elsewhere, it is at full opacity too.
+  await page.mouse.move(0, 0);
+  await expect(faded).toHaveCSS('opacity', '0.72');
+  for (let i = 0; i < 60 && !(await faded.evaluate((el) => el.contains(document.activeElement))); i++) await page.keyboard.press('Tab');
+  await expect(faded.locator('.list-row')).toBeFocused();
+  await expect(faded).toHaveCSS('opacity', '1');
+});
+
+test("the sidebar's mark is a dashed ring named Not connected while the event stream is closed", async ({ page }) => {
+  await page.route('**/api/boards/e2e/events', (route) => route.abort());
+  await page.goto(`${B}/tickets`);
+  await expect(page.locator('.pm-card').first()).toBeVisible();
+  const mark = page.locator('[data-live="false"] svg.pm-live-status');
+  await expect(mark).toHaveClass(/status-shape-dashed/);
+  await expect(mark).toHaveAttribute('aria-label', 'Not connected');
+  await expect(mark).toHaveCSS('color', MUTED);
+  await expect(page.locator('[data-live="true"]')).toHaveCount(0);
 });
 
 // DD-041: the record open in the detail panel shows as selected where it sits: Bob's 18% selection

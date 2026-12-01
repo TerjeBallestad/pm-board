@@ -192,10 +192,14 @@ test('a live claim shows as the live shape on its row', async ({ page }) => {
     await expect(status).toHaveClass(/status-shape-live/);
     await expect(status).toHaveAttribute('aria-label', 'Claimed by claude');
     await expect(status).toHaveCSS('color', 'rgb(70, 194, 136)');
-    // The claim in the detail panel: Lucide's flag in the claim chip's colour (yellow 11).
+    // The claim in the detail panel: Lucide's flag in the claim chip's colour (yellow 11). The word
+    // "claimed" names the chip, so the flag is decorative, and the chip keeps its 18px height.
     await page.goto(`${B}/inbox?open=SB-003`);
-    const flag = page.locator('.pm-slide .chip').getByRole('img', { name: 'Claimed by' });
-    await expect(flag).toHaveClass(/lucide-flag/);
+    const flag = page.locator('.pm-slide .chip svg.lucide-flag');
+    await expect(flag).toHaveAttribute('aria-hidden', 'true');
+    await expect(flag).not.toHaveAttribute('aria-label');
+    await expect(flag).not.toHaveAttribute('role');
+    expect((await page.locator('.pm-slide .pm-claim-chip').boundingBox())!.height).toBe(18);
     await expect(flag).toHaveCSS('color', 'rgb(230, 219, 116)');
     await expect(flag).toHaveCSS('fill', 'none');
     await page.goto(`${B}/inbox`);
