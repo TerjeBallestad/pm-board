@@ -248,6 +248,20 @@ test('the kanban column heads show their stage shapes', async ({ page }) => {
   for (const name of ['Inbox', 'Exploring', 'Sdd', 'Planned', 'Done']) expect((await head(name).boundingBox())!.width).toBe(14);
 });
 
+test('the project map column heads show their shapes: frontier ring, blocked dashed, resolved done', async ({ page }) => {
+  await page.goto(`${B}/project/SPRINT-001`);
+  const head = (name: string) => page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: name }) }).locator('svg.pm-pcol-status');
+  await expect(head('Frontier')).toHaveClass(/status-shape-ring/);
+  await expect(head('Blocked')).toHaveClass(/status-shape-dashed/);
+  await expect(head('Resolved')).toHaveClass(/status-shape-done/);
+  await expect(head('Resolved')).toHaveCSS('color', ACCENT);
+  for (const name of ['Frontier', 'Blocked', 'Resolved']) expect((await head(name).boundingBox())!.width).toBe(14);
+  // The top bar's project key opens the project; its arrow icon sits 6px from the key (DD-042).
+  const key = page.locator('.pm-topbar button', { hasText: 'SPRINT-001' });
+  await expectOutlineIcon(key.locator('svg.icon'), 14);
+  await expect(key).toHaveCSS('column-gap', '6px');
+});
+
 // DD-041: the record open in the detail panel shows as selected where it sits: Bob's 18% selection
 // tint and aria-current, on the kanban, in a list and on the project map. The tint is a background
 // image over the card or row fill, so hover keeps it.

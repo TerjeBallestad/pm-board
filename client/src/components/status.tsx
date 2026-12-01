@@ -32,14 +32,18 @@ export function stageStatus(stage: string | undefined, stages: string[] | undefi
   if (s === 'inbox') return { shape: 'dashed', label: 'Inbox' };
   // The open stages after inbox fill the pie in steps, from an empty ring up to (not reaching) full.
   const open = (stages?.length ? stages : DEFAULT_STAGES).filter((x) => x !== 'inbox' && x !== 'done' && x !== 'closed');
+  // A stage that is not in the board's list draws an empty ring, the same as the first open stage.
   const at = open.indexOf(s);
   return { shape: 'ring', progress: at < 0 ? 0 : at / open.length, label: sentence(s) };
 }
 
-/** A claim is a lease: it is live for the board's claimTtlHours after assignedAt (0.x's isClaimLive). */
-export function isClaimLive(item: Item, ttlHours: number | undefined, now = Date.now()): boolean {
+/** A claim is a lease: it is live for the board's claimTtlHours after assignedAt (0.x's isClaimLive).
+ *  Left out, the TTL is 0.x's default of 4 hours. Null, 0 or less means claims never expire, as in
+ *  0.x and the server (BoardConfig.ClaimTtlHours). */
+export function isClaimLive(item: Item, ttlHours: number | null | undefined, now = Date.now()): boolean {
   if (!item.assignee || !item.assignedAt) return false;
-  const ttl = ttlHours ?? 4;
+  if (ttlHours === null) return true;
+  const ttl = ttlHours === undefined ? 4 : ttlHours;
   if (!Number.isFinite(ttl) || ttl <= 0) return true;
   return now - Date.parse(item.assignedAt) < ttl * 3600 * 1000;
 }

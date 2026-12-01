@@ -112,7 +112,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
         </div>
       )}
       <div className="pm-pcols mt-2 grid grid-cols-[1fr_1fr_0.9fr] gap-4">
-        <Column title="Frontier" count={frontier.length} hint="unblocked · unclaimed" dot={<StatusDot state="outline" color="var(--text-muted)" size={9} />}>
+        <Column title="Frontier" count={frontier.length} hint="unblocked · unclaimed" dot={<StatusDot shape="ring" className="pm-pcol-status" />}>
           {frontier.map((t) => (
             <Frontier key={t.id} t={t} />
           ))}
@@ -123,7 +123,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
             </div>
           )}
         </Column>
-        <Column title="Blocked" count={blocked.length} hint="behind the fog" dim dot={<StatusDot state="dashed" color="var(--text-muted)" size={9} />}>
+        <Column title="Blocked" count={blocked.length} hint="behind the fog" dim dot={<StatusDot shape="dashed" className="pm-pcol-status" />}>
           {blocked.map((t) => (
             <TicketCard key={t.id} id={t.id} kind={itemKind(t)} label={ticketKind(t)} title={displayTitle(t)} onClick={() => open(t.id)}>
               <div className={pcardFoot}>
@@ -138,7 +138,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
           ))}
           {blocked.length === 0 && <div className={emptyInline}>No blocked tickets.</div>}
         </Column>
-        <Column title="Resolved" count={resolved.length} dim dot={<StatusDot state="solid" color="var(--text-muted)" size={9} />}>
+        <Column title="Resolved" count={resolved.length} dim dot={<StatusDot shape="done" className="pm-pcol-status" />}>
           {resolved.slice(0, 8).map((t) => {
             const last = (t.comments || []).at(-1);
             return (
@@ -172,6 +172,7 @@ function Column({
 }) {
   return (
     <section className="pm-pcol min-w-0">
+      {/* DD-042: the head shows the column's status shape, 14px, as the kanban's column heads do. */}
       <div className="flex items-center gap-2 px-0.5 pt-1 pb-2.5">
         {dot}
         <span className={cx('pm-pcol-title text-heading', dim && 'text-secondary')}>{title}</span>

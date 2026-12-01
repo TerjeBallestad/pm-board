@@ -196,8 +196,13 @@ test('a live claim shows as the live shape on its row', async ({ page }) => {
     await sql(`UPDATE records SET assigned_at = now() - interval '5 hours' ${where}`);
     await page.reload();
     await expect(status).toHaveClass(/status-shape-dashed/);
+    // claimTtlHours null: claims never expire, as in 0.x and the server.
+    await sql("UPDATE boards SET config = jsonb_set(config, '{claimTtlHours}', 'null') WHERE slug = 'e2e'");
+    await page.reload();
+    await expect(status).toHaveClass(/status-shape-live/);
   } finally {
     await sql(`UPDATE records SET assignee = NULL, assigned_at = NULL ${where}`);
+    await sql("UPDATE boards SET config = jsonb_set(config, '{claimTtlHours}', '4') WHERE slug = 'e2e'");
   }
 });
 

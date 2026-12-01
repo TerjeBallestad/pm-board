@@ -99,7 +99,7 @@ export interface BoardConfig {
   stages: string[];
   entityTypes: Record<string, EntityTypeMeta>;
   commands: { ticket?: Record<string, string>; sdd?: string; plan?: string; project?: string };
-  claimTtlHours?: number;
+  claimTtlHours?: number | null;
 }
 
 export interface BoardSummary {
