@@ -1,5 +1,5 @@
 import { Icon, Kbd, NavRow, SearchInput, SectionLabel, SegToggle, StatusDot } from '@terjeballestad/bob';
-import { Activity, Archive, ArrowUpRight, BookOpen, Box, FileText, Inbox, ListChecks, Scale, Search, SquareKanban } from 'lucide-react';
+import { Activity, Archive, Check, ArrowUpRight, BookOpen, Box, FileText, Inbox, ListChecks, Scale, Search, SquareKanban } from 'lucide-react';
 import { useBoardCtx } from '../BoardContext';
 import { collectNeedsYou, computeProjects, isResolvedStage, isTicket, KINDS, navCounts, projectProgress, ticketKind } from '../model';
 import { cx, monoDim } from '../classes';
@@ -48,7 +48,8 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
           <span className="truncate text-heading">{board.config.name || board.slug}</span>
         </button>
         <span data-live={live} title={live ? 'Live: changes appear as they happen' : 'Not connected: reload to see changes'}>
-          <StatusDot state={live ? 'live' : 'outline'} color={live ? 'var(--bg-green)' : 'var(--text-muted)'} size={7} />
+          {/* DD-042: Bob's live shape while the event stream is open; a dashed ring while it is not. */}
+          <StatusDot shape={live ? 'live' : 'dashed'} label={live ? 'Live' : 'Not connected'} className="pm-live-status" />
         </span>
       </div>
       <button className="mx-1 mb-3 flex h-(--control-sm) cursor-pointer items-center gap-1.5 rounded-md border border-input bg-input px-2.5 text-body text-muted hover:bg-panel-hover hover:text-primary" onClick={onQuickOpen}>
@@ -80,7 +81,7 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
               label={
                 <span className="flex w-full min-w-0 items-center gap-2">
                   <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                  <span className={cx(monoDim, 'shrink-0')}>{done ? '✓' : `${resolved}/${total}`}</span>
+                  {done ? <Icon icon={Check} label="Done" className="pm-project-done shrink-0" /> : <span className={cx(monoDim, 'shrink-0')}>{`${resolved}/${total}`}</span>}
                 </span>
               }
               active={active}

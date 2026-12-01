@@ -15,9 +15,10 @@ import {
   unresolvedBlockers,
   type EntityKind,
 } from '../model';
-import { Avatar, Button, Chip, IconButton, SectionLabel } from '@terjeballestad/bob';
+import { Avatar, Button, Chip, Icon, IconButton, SectionLabel } from '@terjeballestad/bob';
 import { cardId, cx, dimText, doneItem, emptyInline, files, hoverRow, monoDim, plainButton, section, waitChip } from '../classes';
-import { Play, X } from 'lucide-react';
+import { Ban, Check, Flag, Play, X } from 'lucide-react';
+import { IconText } from './IconText';
 import { itemKind, KindMark, sentence, type MarkKind } from './kinds';
 import { recordStatus, StatusMark } from './status';
 import { relativeTime } from '../time';
@@ -177,9 +178,9 @@ function RefChips({ label, ids, done }: { label: string; ids: string[]; done?: (
       {ids.map((rid) => {
         const isDone = done?.(rid) ?? false;
         return (
-          <button key={rid} className={cx(waitChip, isDone && 'bg-transparent text-muted')} onClick={() => open(rid)}>
+          <button key={rid} className={cx(waitChip, 'inline-flex items-center gap-1.5', isDone && 'bg-transparent text-muted')} onClick={() => open(rid)}>
             {rid}
-            {isDone ? ' ✓' : ''}
+            {isDone && <Icon icon={Check} label="Done" />}
           </button>
         );
       })}
@@ -254,7 +255,7 @@ function ItemDetail({ item }: { item: Item }) {
           <div className={chipsRow}>
             <span className={chipsLabel}>claimed</span>
             <Chip mono tone="claim">
-              ⚑ {item.assignee}
+              <IconText icon={Flag} label="Claimed by">{item.assignee}</IconText>
             </Chip>
             <span className={dimText}>{relativeTime(item.assignedAt)}</span>
           </div>
@@ -314,7 +315,7 @@ function DesignDetail({ d }: { d: Design }) {
                     <span className={cardId}>{t.id}</span>
                     <span className="min-w-0 flex-1 text-body">{displayTitle(t)}</span>
                     {!done && hot && <span className="text-micro text-muted">Frontier</span>}
-                    {!done && !hot && blockers.length > 0 && <span className={monoDim}>⊘ {blockers.map((b) => b.replace(/^[A-Z]+-/, '')).join(' · ')}</span>}
+                    {!done && !hot && blockers.length > 0 && <IconText icon={Ban} label="Blocked by" className={monoDim}>{blockers.map((b) => b.replace(/^[A-Z]+-/, '')).join(' · ')}</IconText>}
                   </button>
                 );
               })}
@@ -384,7 +385,7 @@ function PlanDetail({ p }: { p: Plan }) {
                 </span>
                 <span className="min-w-0 flex-1 text-body">{t.title || `Task ${i + 1}`}</span>
                 <span className={cx('shrink-0 rounded-kbd px-1.5 py-px font-mono text-tiny', TASK_STATUS[t.status || 'pending'] ?? TASK_STATUS.pending)}>{t.status || 'pending'}</span>
-                {(t.blockedBy || []).length > 0 && <span className={monoDim}>⊘ {(t.blockedBy || []).join(', ')}</span>}
+                {(t.blockedBy || []).length > 0 && <IconText icon={Ban} label="Blocked by" className={monoDim}>{(t.blockedBy || []).join(', ')}</IconText>}
               </button>
               {isOpen && (
                 <div className="pt-1 pr-1 pb-3.5 pl-6.5 text-body">

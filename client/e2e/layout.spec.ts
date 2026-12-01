@@ -16,6 +16,10 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 //   without icons; one inbox row with no status (ids out of line); claims never live; the stage
 //   pie one step too full; Start's glyph back to text. The done mark drawn as canceled, alone,
 //   fails the list and column head tests at their done-shape lines.
+//   Terje's rulings, 1 Dec: the Activity done fade off, the blocked chip and the claim back on their
+//   text glyphs failed the fade, marks, kanban and claim tests at their lines; the sidebar's live
+//   mark on the 2.1 dot, the inbox Ban without its orange and the resolved label back on "✓" each
+//   failed the marks test alone.
 
 const B = '/e2e';
 /** The kanban card whose own id is this key (another card can name it as a blocker). */
@@ -260,6 +264,42 @@ test('the project map column heads show their shapes: frontier ring, blocked das
   const key = page.locator('.pm-topbar button', { hasText: 'SPRINT-001' });
   await expectOutlineIcon(key.locator('svg.icon'), 14);
   await expect(key).toHaveCSS('column-gap', '6px');
+});
+
+test("the board's other marks are Lucide icons at 14px in their label's colour", async ({ page }) => {
+  // Blocked: Ban, in the blocked chip's orange, on a card and in an inbox row's meta.
+  await page.goto(`${B}/tickets`);
+  const ORANGE = 'rgb(240, 136, 62)';
+  const chipBan = cardOf(page, 'SB-003').locator('.chip').getByRole('img', { name: 'Blocked by' });
+  await expectOutlineIcon(chipBan, 14);
+  await expect(chipBan).toHaveClass(/lucide-ban/);
+  await expect(chipBan).toHaveCSS('color', ORANGE);
+  // The sidebar's live mark is Bob's live shape once the event stream is open.
+  await expect(page.locator('[data-live="true"] svg.status-shape-live')).toHaveAttribute('aria-label', 'Live');
+  await page.goto(`${B}/inbox`);
+  const metaBan = page.locator('.pm-content .list-row', { hasText: 'SB-003' }).locator('.list-row-meta').getByRole('img', { name: 'Blocked by' });
+  await expectOutlineIcon(metaBan, 14);
+  await expect(metaBan).toHaveCSS('color', ORANGE);
+  // Resolved: Check in the kind word's grey on the project map's resolved cards.
+  await page.goto(`${B}/project/SPRINT-001`);
+  const resolved = page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: 'Resolved' }) }).locator('.pm-card').first();
+  const check = resolved.locator('.pm-card-label').getByRole('img', { name: 'Resolved' });
+  await expectOutlineIcon(check, 14);
+  await expect(check).toHaveCSS('color', MUTED);
+});
+
+test('an Activity event on a done record fades to 72%, and to full under the pointer', async ({ page }) => {
+  await page.goto(`${B}/activity`);
+  const faded = page.locator('.pm-activity .pm-activity-done');
+  await expect(faded).toHaveCount(1);
+  await expect(faded.locator('.list-row-id')).toHaveText('SB-004');
+  await expect(faded).toHaveCSS('opacity', '0.72');
+  // The open records' rows are not faded.
+  const sb1 = page.locator('.pm-activity .list-row', { hasText: 'SB-001' });
+  await expect(sb1).toHaveCSS('opacity', '1');
+  await expect(sb1.locator('..')).toHaveClass(/pm-activity/);
+  await faded.hover();
+  await expect(faded).toHaveCSS('opacity', '1');
 });
 
 // DD-041: the record open in the detail panel shows as selected where it sits: Bob's 18% selection

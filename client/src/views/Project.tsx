@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ProgressBar, StatusDot } from '@terjeballestad/bob';
+import { Icon, ProgressBar, StatusDot } from '@terjeballestad/bob';
+import { Check, Flag } from 'lucide-react';
 import type { Item } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import {
@@ -17,6 +18,7 @@ import {
 import { cardButton, cx, doneItem, empty, emptyInline, hint, monoDim, waitChip } from '../classes';
 import { itemKind } from '../components/kinds';
 import { TicketCard } from '../components/TicketCard';
+import { IconText } from '../components/IconText';
 import { shortTime } from '../time';
 import { TicketsView } from './Lists';
 
@@ -142,7 +144,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
           {resolved.slice(0, 8).map((t) => {
             const last = (t.comments || []).at(-1);
             return (
-              <TicketCard key={t.id} id={t.id} kind={itemKind(t)} label="✓" title={displayTitle(t)} done onClick={() => open(t.id)}>
+              <TicketCard key={t.id} id={t.id} kind={itemKind(t)} label={<Icon icon={Check} label="Resolved" />} title={displayTitle(t)} done onClick={() => open(t.id)}>
                 {last && <div className="mt-1.5 text-note text-muted">→ {last.text.split('\n')[0].slice(0, 110)}</div>}
               </TicketCard>
             );
@@ -188,8 +190,10 @@ function Frontier({ t }: { t: Item }) {
   const { open } = useBoardCtx();
   const kind = ticketKind(t);
   const claim = t.assignee ? (
-    <span className="font-mono text-tiny text-gold" title={`claimed ${t.assignedAt || ''}`}>
-      ⚑ {t.assignee}
+    <span title={`claimed ${t.assignedAt || ''}`}>
+      <IconText icon={Flag} label="Claimed by" className="font-mono text-tiny text-gold">
+        {t.assignee}
+      </IconText>
     </span>
   ) : isHitl(kind) ? (
     <span className="text-caption text-secondary">needs a session</span>

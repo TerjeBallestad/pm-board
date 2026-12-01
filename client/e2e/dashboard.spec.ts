@@ -35,7 +35,7 @@ test('the kanban puts tickets, maps and plans in their stage columns, and keeps 
   await expect(column('Done')).toContainText('SB-004');
   await expect(page.locator('.pm-kanban').getByText('DD-001', { exact: true })).toHaveCount(0);
   await expect(page.locator('.pm-kanban').getByText('TERM-001', { exact: true })).toHaveCount(0);
-  await expect(column('Inbox')).toContainText('⊘ SB-002');
+  await expect(column('Inbox').locator('.chip', { hasText: 'SB-002' }).getByRole('img', { name: 'Blocked by' })).toBeVisible();
 });
 
 test('the sidebar counts match the board', async ({ page }) => {
@@ -192,6 +192,13 @@ test('a live claim shows as the live shape on its row', async ({ page }) => {
     await expect(status).toHaveClass(/status-shape-live/);
     await expect(status).toHaveAttribute('aria-label', 'Claimed by claude');
     await expect(status).toHaveCSS('color', 'rgb(70, 194, 136)');
+    // The claim in the detail panel: Lucide's flag in the claim chip's colour (yellow 11).
+    await page.goto(`${B}/inbox?open=SB-003`);
+    const flag = page.locator('.pm-slide .chip').getByRole('img', { name: 'Claimed by' });
+    await expect(flag).toHaveClass(/lucide-flag/);
+    await expect(flag).toHaveCSS('color', 'rgb(230, 219, 116)');
+    await expect(flag).toHaveCSS('fill', 'none');
+    await page.goto(`${B}/inbox`);
     // A claim older than the board's claimTtlHours (4) is no longer live.
     await sql(`UPDATE records SET assigned_at = now() - interval '5 hours' ${where}`);
     await page.reload();

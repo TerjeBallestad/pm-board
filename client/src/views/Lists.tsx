@@ -4,8 +4,10 @@ import { api, type Design, type Item, type Plan } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import { Markdown } from '../components/Markdown';
 import { itemKind, priorityTone, sentence } from '../components/kinds';
-import { rowStatus, stageStatus, StatusMark } from '../components/status';
+import { recordStatus, rowStatus, stageStatus, StatusMark } from '../components/status';
 import { TicketCard } from '../components/TicketCard';
+import { IconText } from '../components/IconText';
+import { Ban } from 'lucide-react';
 import { signpostHint } from '@shared/glossary.js';
 import {
   byId,
@@ -73,7 +75,7 @@ export function CardFor({ card, done }: { card: Card; done?: boolean }) {
         title={displayTitle(item)}
         age={shortTime(item.updatedAt || item.createdAt)}
         priority={item.priority}
-        blocked={blockers.length ? `⊘ ${blockers.join(' · ')}` : null}
+        blocked={blockers.length ? blockers.join(' · ') : null}
         note={commentNote}
         done={done}
         onClick={() => open(item.id)}
@@ -167,7 +169,11 @@ export function InboxView() {
         const meta = [
           kind && <span key="k" className="text-id text-muted">{sentence(kind)}</span>,
           t.priority && <span key="p" className={cx('text-id', priorityTone(t.priority))}>{sentence(t.priority)}</span>,
-          blockers.length > 0 && <span key="b" className="font-mono text-tiny text-orange">⊘ {blockers.join(' · ')}</span>,
+          blockers.length > 0 && (
+            <IconText key="b" icon={Ban} label="Blocked by" className="font-mono text-tiny text-orange">
+              {blockers.join(' · ')}
+            </IconText>
+          ),
           last && <span key="c">{last.author || ''} commented</span>,
         ].filter(Boolean);
         return (
@@ -425,9 +431,19 @@ export function ActivityView() {
       </SectionLabel>
       {events.length === 0 && <div className={emptyInline}>No activity yet.</div>}
       <div className="pm-activity flex flex-col">
-        {events.map((ev, i) => (
-          <ListRow key={i} status={rowStatus(board, ev.refId)} id={ev.refId} title={titleOf(ev.refId)} meta={activityMeta(ev)} age={shortTime(ev.when)} selected={i === openEvent} onClick={() => open(ev.refId)} />
-        ))}
+        {events.map((ev, i) => {
+          const row = <ListRow key={i} status={rowStatus(board, ev.refId)} id={ev.refId} title={titleOf(ev.refId)} meta={activityMeta(ev)} age={shortTime(ev.when)} selected={i === openEvent} onClick={() => open(ev.refId)} />;
+          // An event on a done record fades a little (Terje, 1 Dec): 72%, as the older decisions,
+          // lighter than a done row's 50%, so its meta grey stays above the faint grey. Full under
+          // the pointer, as a done row.
+          return recordStatus(board, ev.refId)?.shape === 'done' ? (
+            <div key={i} className="pm-activity-done opacity-72 hover:opacity-100 focus-within:opacity-100">
+              {row}
+            </div>
+          ) : (
+            row
+          );
+        })}
       </div>
     </div>
   );

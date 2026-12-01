@@ -12,16 +12,19 @@
 // card shows it.
 import type { ReactNode } from 'react';
 import { Card, Chip, ProgressBar } from '@terjeballestad/bob';
+import { Ban } from 'lucide-react';
 import { useBoardCtx } from '../BoardContext';
 import { cx } from '../classes';
+import { IconText } from './IconText';
 import { KindMark, priorityTone, sentence, type MarkKind } from './kinds';
 
 export interface TicketCardProps {
   id: string;
   /** The kind for the mark. */
   kind: MarkKind | null;
-  /** The grey kind word after the id: grill, map, plan, ... */
-  label?: string | null;
+  /** The grey kind word after the id: grill, map, plan, ... A node goes in as it is: the resolved
+   *  column's check. */
+  label?: ReactNode;
   title: ReactNode;
   age?: string | null;
   priority?: string | null;
@@ -42,7 +45,7 @@ export function TicketCard({ id, kind, label, title, age, priority, blocked, not
       <div className="mb-1 flex items-baseline gap-2">
         <KindMark kind={kind} />
         <span className="pm-card-id font-mono text-id text-muted">{id}</span>
-        {label && <span className="text-micro text-muted">{sentence(label)}</span>}
+        {label && <span className="pm-card-label inline-flex self-center text-micro text-muted">{typeof label === 'string' ? sentence(label) : label}</span>}
         {priority && <span className={cx('text-micro', priorityTone(priority))}>{sentence(priority)}</span>}
         {age && <span className="ml-auto font-mono text-tiny text-muted">{age}</span>}
       </div>
@@ -51,7 +54,7 @@ export function TicketCard({ id, kind, label, title, age, priority, blocked, not
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {blocked && (
             <Chip mono tone="orange">
-              {blocked}
+              <IconText icon={Ban} label="Blocked by">{blocked}</IconText>
             </Chip>
           )}
           {note && <span className="text-caption text-muted">{note}</span>}

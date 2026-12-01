@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ListRow, SectionLabel } from '@terjeballestad/bob';
+import { Icon, ListRow, SectionLabel } from '@terjeballestad/bob';
+import { ArrowLeft } from 'lucide-react';
 import { api, type BoardSummary } from './api';
 import { BoardProvider } from './BoardContext';
 import { Detail } from './components/Detail';
@@ -105,7 +106,7 @@ function BoardPage({
     return (
       <div className={home}>
         <div className={error_}>There is no board called “{slug}”.</div>
-        <ListRow id="←" title="All boards" onClick={() => navigate('/')} />
+        <ListRow id={<Icon icon={ArrowLeft} />} title="All boards" onClick={() => navigate('/')} />
       </div>
     );
   if (state.status === 'error')
