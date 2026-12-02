@@ -37,12 +37,11 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
  * the row's native title until Bob has a Tooltip (SB-038), and in full in the detail panel.
  */
 function Hover({ hint, children }: { hint: string; children: React.ReactNode }) {
-  return hint ? (
-    <div className="pm-row-hint" title={hint}>
+  // Always the same element, so a row does not remount when its first hint arrives.
+  return (
+    <div className="pm-row-hint" title={hint || undefined}>
       {children}
     </div>
-  ) : (
-    <>{children}</>
   );
 }
 

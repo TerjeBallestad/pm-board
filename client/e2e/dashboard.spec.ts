@@ -314,3 +314,17 @@ test('a panel opened again during its close still gives focus back on the next c
   await expect(page.locator('.pm-slide')).toHaveCount(0);
   await expect(row).toBeFocused();
 });
+
+test('an inbox record shows its priority, blockers and commenters in the panel, and the inbox is newest first', async ({ page }) => {
+  // SB-003 (created 12:00) is newer than SB-001 (10:00).
+  await page.goto(`${B}/inbox`);
+  await expect(page.locator('.pm-content .list-row-id')).toHaveText(['SB-003', 'SB-001']);
+  // What a row keeps on hover is in the panel too, for keyboard and touch.
+  await page.goto(`${B}/inbox?open=SB-003`);
+  await expect(page.locator('.pm-slide')).toContainText('waits on');
+  await expect(page.locator('.pm-slide button', { hasText: 'SB-002' })).toBeVisible();
+  await page.goto(`${B}/inbox?open=SB-001`);
+  await expect(page.locator('.pm-slide .pm-meta-row')).toContainText('Priority');
+  await expect(page.locator('.pm-slide .pm-meta-row')).toContainText('high');
+  await expect(page.locator('.pm-slide')).toContainText('claude');
+});
