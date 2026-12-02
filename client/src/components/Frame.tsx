@@ -1,5 +1,5 @@
-import { Icon, Kbd, NavRow, SearchInput, SectionLabel, SegToggle, StatusDot } from '@terjeballestad/bob';
-import { Activity, Archive, Check, ArrowUpRight, BookOpen, Box, FileText, Inbox, ListChecks, Scale, Search, SquareKanban } from 'lucide-react';
+import { Icon, NavRow, SearchInput, SectionLabel, SegToggle, StatusDot } from '@terjeballestad/bob';
+import { Activity, Archive, Check, ChevronsUpDown, ArrowUpRight, BookOpen, Box, FileText, Inbox, ListChecks, Scale, Search, SquareKanban } from 'lucide-react';
 import { useBoardCtx } from '../BoardContext';
 import { collectNeedsYou, computeProjects, isResolvedStage, isTicket, KINDS, navCounts, projectProgress, ticketKind } from '../model';
 import { cx, monoDim } from '../classes';
@@ -43,19 +43,21 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
     // The sidebar sits on the frame, with no divider to the content panel (DD-039).
     <aside className="pm-sidebar flex flex-col gap-0.5 overflow-y-auto px-2.5 py-3.5">
       <div className="flex items-center gap-2 px-1.5 pt-0.5 pb-2.5">
-        <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.25 border-0 bg-transparent p-0 text-left" onClick={() => navigate('/')} title="All boards">
+        {/* SB-041: the board switch lives here, in the sidebar: the board's name opens every board. */}
+        <button className="pm-board-switch group flex min-w-0 flex-1 cursor-pointer items-center gap-2.25 border-0 bg-transparent p-0 text-left" onClick={() => navigate('/')} title="Switch board" aria-label={`${board.config.name || board.slug}: switch board`}>
           <span className="size-4.5 shrink-0 rounded-chip bg-linear-135/srgb from-indigo-9 to-purple-9" />
           <span className="truncate text-heading">{board.config.name || board.slug}</span>
+          <Icon icon={ChevronsUpDown} className="shrink-0 text-muted group-hover:text-primary" />
         </button>
         <span data-live={live} title={live ? 'Live: changes appear as they happen' : 'Not connected: reload to see changes'}>
           {/* DD-042: Bob's live shape while the event stream is open; a dashed ring while it is not. */}
           <StatusDot shape={live ? 'live' : 'dashed'} label={live ? 'Live' : 'Not connected'} className="pm-live-status" />
         </span>
       </div>
-      <button className="mx-1 mb-3 flex h-(--control-sm) cursor-pointer items-center gap-1.5 rounded-md border border-input bg-input px-2.5 text-body text-muted hover:bg-panel-hover hover:text-primary" onClick={onQuickOpen}>
+      {/* SB-041: the shortcut shows on hover, never as a chip in the button (Bob's Tooltip is SB-038). */}
+      <button className="mx-1 mb-3 flex h-(--control-sm) cursor-pointer items-center gap-1.5 rounded-md border border-input bg-input px-2.5 text-body text-muted hover:bg-panel-hover hover:text-primary" onClick={onQuickOpen} title="Search · ⌘K">
         <Icon icon={Search} />
         <span className="flex-1 text-left">Search</span>
-        <Kbd>⌘K</Kbd>
       </button>
       <nav className="pm-nav flex flex-col gap-px">
         {VIEWS.map((v) => (
@@ -91,7 +93,7 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
             />
           );
         })}
-        {projects.length > shown.length && <div className="px-2.5 py-1 text-caption text-muted">+ {projects.length - shown.length} more — ⌘K to jump</div>}
+        {projects.length > shown.length && <div className="px-2.5 py-1 text-caption text-muted" title="Search with ⌘K to open the others">+ {projects.length - shown.length} more</div>}
         {projects.length === 0 && <div className="px-2.5 py-1 text-caption text-muted">No open projects.</div>}
       </div>
       <SectionLabel className="mt-3.5">Kinds</SectionLabel>
@@ -152,9 +154,9 @@ export function Topbar({
       tickets: `${counts.tickets} open`,
       inbox: `${counts.inbox} waiting`,
       plans: `${counts.plans} in flight`,
-      decisions: `${counts.decisions} · newest carry the weight`,
-      glossary: `${counts.glossary} · one word, one meaning`,
-      activity: needYou(collectNeedsYou(board).length),
+      // SB-041: a count, and no help line. Activity's count is on its Needs you section.
+      decisions: `${counts.decisions}`,
+      glossary: `${counts.glossary}`,
     };
     left = (
       <>

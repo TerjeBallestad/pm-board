@@ -253,3 +253,15 @@ test('the detail panel takes focus, keeps Tab inside, and gives focus back on cl
   await expect(panel).toHaveCount(0);
   await expect(page.locator('.pm-column .pm-card', { hasText: 'SB-001' })).toBeFocused();
 });
+
+test('the board switch is in the sidebar, and help shows on hover, not all the time (SB-041)', async ({ page }) => {
+  await page.goto(`${B}/decisions`);
+  // No help line next to the view's count, and no shortcut chip in the search button.
+  await expect(page.locator('.pm-topbar')).not.toContainText('newest carry the weight');
+  const search = page.locator('.pm-sidebar > button', { hasText: 'Search' });
+  await expect(search.locator('.kbd')).toHaveCount(0);
+  await expect(search).toHaveAttribute('title', 'Search · ⌘K');
+  await page.locator('.pm-sidebar .pm-board-switch').click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText('E2E Board')).toBeVisible();
+});
