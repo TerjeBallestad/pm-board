@@ -3,11 +3,9 @@ import { Card, ListRow, SectionLabel, StatusDot } from '@terjeballestad/bob';
 import { api, type Design, type Item, type Plan } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import { Markdown } from '../components/Markdown';
-import { itemKind, priorityTone, sentence } from '../components/kinds';
+import { itemKind, sentence } from '../components/kinds';
 import { recordStatus, rowStatus, stageStatus, StatusMark } from '../components/status';
 import { TicketCard } from '../components/TicketCard';
-import { IconText } from '../components/IconText';
-import { Ban } from 'lucide-react';
 import { signpostHint } from '@shared/glossary.js';
 import {
   byId,
@@ -33,6 +31,20 @@ const groupLabel = 'mt-5.5 mb-2 text-label text-muted';
 const sectionDot = <StatusDot state="solid" color="var(--text-muted)" size={7} square />;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * SB-041: a list row shows its id, its title and one piece of meta. The rest shows on hover, as
+ * the row's native title until Bob has a Tooltip (SB-038), and in full in the detail panel.
+ */
+function Hover({ hint, children }: { hint: string; children: React.ReactNode }) {
+  return hint ? (
+    <div className="pm-row-hint" title={hint}>
+      {children}
+    </div>
+  ) : (
+    <>{children}</>
+  );
+}
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <div className={empty}>{children}</div>;
@@ -166,27 +178,19 @@ export function InboxView() {
         const kind = ticketKind(t);
         const blockers = unresolvedBlockers(t, index);
         const last = (t.comments || []).at(-1);
-        const meta = [
-          kind && <span key="k" className="text-id text-muted">{sentence(kind)}</span>,
-          t.priority && <span key="p" className={cx('text-id', priorityTone(t.priority))}>{sentence(t.priority)}</span>,
-          blockers.length > 0 && (
-            <IconText key="b" icon={Ban} label="Blocked by" className="font-mono text-tiny text-orange">
-              {blockers.join(' · ')}
-            </IconText>
-          ),
-          last && <span key="c">{last.author || ''} commented</span>,
-        ].filter(Boolean);
+        // The one meta is the age; the kind, priority, blockers and last comment are on hover.
+        const hint = [
+          kind && sentence(kind),
+          t.priority && `${sentence(t.priority)} priority`,
+          blockers.length > 0 && `Blocked by ${blockers.join(', ')}`,
+          last && `${last.author || 'Someone'} commented`,
+        ]
+          .filter(Boolean)
+          .join(' · ');
         return (
-          <ListRow
-            key={t.id}
-            status={rowStatus(board, t.id)}
-            id={t.id}
-            title={displayTitle(t)}
-            meta={meta.length ? <span className="inline-flex items-center gap-2">{meta}</span> : undefined}
-            age={shortTime(t.createdAt)}
-            selected={openId === t.id}
-            onClick={() => open(t.id)}
-          />
+          <Hover key={t.id} hint={hint}>
+            <ListRow status={rowStatus(board, t.id)} id={t.id} title={displayTitle(t)} age={shortTime(t.createdAt)} selected={openId === t.id} onClick={() => open(t.id)} />
+          </Hover>
         );
       })}
     </div>
@@ -199,7 +203,9 @@ export function DocumentsView() {
   const row = (d: Design) => {
     const linked = (d.linkedItems || d.itemIds || []).length;
     return (
-      <ListRow key={d.id} status={rowStatus(board, d.id)} id={d.id} title={displayTitle(d)} meta={linked ? `${linked} linked` : undefined} age={shortTime(d.updatedAt)} done={d.stage === 'done'} selected={openId === d.id} onClick={() => open(d.id)} />
+      <Hover key={d.id} hint={linked ? `${linked} linked` : ''}>
+        <ListRow status={rowStatus(board, d.id)} id={d.id} title={displayTitle(d)} age={shortTime(d.updatedAt)} done={d.stage === 'done'} selected={openId === d.id} onClick={() => open(d.id)} />
+      </Hover>
     );
   };
   // DD-039: done items sit in their own group below the open ones.
@@ -232,9 +238,12 @@ export function PlansView() {
   const sorted = (xs: Plan[]) => [...xs].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   const row = (p: Plan) => {
     const { done, total } = taskProgress(p);
-    const meta = [total ? `${done}/${total} tasks` : '', sprintName(p.sprintId) ?? ''].filter(Boolean).join(' · ');
+    // The status shape already fills with the tasks done; the counts and project are on hover.
+    const hint = [total ? `${done}/${total} tasks` : '', sprintName(p.sprintId) ?? ''].filter(Boolean).join(' · ');
     return (
-      <ListRow key={p.id} status={rowStatus(board, p.id)} id={p.id} title={displayTitle(p)} meta={meta || undefined} age={shortTime(p.updatedAt)} done={p.stage === 'done'} selected={openId === p.id} onClick={() => open(p.id)} />
+      <Hover key={p.id} hint={hint}>
+        <ListRow status={rowStatus(board, p.id)} id={p.id} title={displayTitle(p)} age={shortTime(p.updatedAt)} done={p.stage === 'done'} selected={openId === p.id} onClick={() => open(p.id)} />
+      </Hover>
     );
   };
   const active = plans.filter((p) => p.stage !== 'done');
@@ -309,7 +318,7 @@ export function DecisionsView() {
       {groups.lastWeek.map((d) => row(d, false))}
       {groups.older.map(([month, ds]) => (
         <div key={month}>
-          <div className={cx(groupLabel, 'opacity-72')}>{month} · fading by design</div>
+          <div className={cx(groupLabel, 'opacity-72')}>{month}</div>
           {ds.map((d) => row(d, true))}
         </div>
       ))}
@@ -393,25 +402,42 @@ export function ArchiveView() {
 }
 
 /** "claude commented · First note": who did what, and the first line of it when it is not the title. */
-function activityMeta(ev: { author: string; verb: string; text: string; refId: string }) {
+function activityText(ev: { author: string; verb: string; text: string }) {
   const what = `${ev.author} ${ev.verb.replace(/ on$/, '')}`;
   if (ev.verb === 'resolved' || !ev.text) return what;
-  const line = ev.text.length > 60 ? `${ev.text.slice(0, 59)}…` : ev.text;
+  const line = ev.text.length > 80 ? `${ev.text.slice(0, 79)}…` : ev.text;
   return `${what} · ${line}`;
 }
 
-/** What the 1.x rail held (DD-039 has no rail that stays open): what needs you, then the activity. */
+/**
+ * What the 1.x rail held (DD-039 has no rail that stays open): what needs you, then the activity.
+ *
+ * SB-041 (Terje, 2 Dec: "I have to read so much to get a sense of what's going on"): both lists
+ * are newest first, and a row is the record, its title and one meta. Activity shows each record
+ * once, at its newest event, with the age as its meta; who did what is on hover, and in full in
+ * the record's thread. Needs you keeps its reason as the meta.
+ */
 export function ActivityView() {
   const { board, open, openId } = useBoardCtx();
-  const needs = collectNeedsYou(board);
-  const events = collectActivity(board);
+  const entity = (id: string) => board.items.find((i) => i.id === id) ?? board.plans.find((pl) => pl.id === id) ?? board.designs.find((d) => d.id === id);
   const titleOf = (id: string) => {
-    const e = board.items.find((i) => i.id === id) ?? board.plans.find((pl) => pl.id === id) ?? board.designs.find((d) => d.id === id);
+    const e = entity(id);
     return e ? displayTitle(e) : id;
   };
-  // DD-041: one row per view is selected. The open record's needs-you row, or else its newest event.
-  const needIsOpen = needs.some((n) => n.refId === openId);
-  const openEvent = needIsOpen ? -1 : events.findIndex((ev) => ev.refId === openId);
+  const events = collectActivity(board);
+  // Newest first: a need sorts by its record's newest event, or else by when the record changed.
+  const touched = (id: string) => {
+    const e = entity(id);
+    return events.find((ev) => ev.refId === id)?.when || e?.updatedAt || e?.createdAt || '';
+  };
+  const needs = collectNeedsYou(board).sort((a, b) => touched(b.refId).localeCompare(touched(a.refId)));
+  // One row per record, at its newest event (the events come newest first).
+  const rows: { ev: (typeof events)[number]; more: number }[] = [];
+  for (const ev of events) {
+    const row = rows.find((r) => r.ev.refId === ev.refId);
+    if (row) row.more++;
+    else rows.push({ ev, more: 0 });
+  }
   return (
     <div className={list}>
       {needs.length > 0 && (
@@ -426,22 +452,25 @@ export function ActivityView() {
           </div>
         </>
       )}
-      <SectionLabel dot={sectionDot} action={<span className={monoDim}>{events.length}</span>}>
-        Activity
-      </SectionLabel>
-      {events.length === 0 && <div className={emptyInline}>No activity yet.</div>}
+      <SectionLabel action={<span className={monoDim}>{rows.length}</span>}>Activity</SectionLabel>
+      {rows.length === 0 && <div className={emptyInline}>No activity yet.</div>}
       <div className="pm-activity flex flex-col">
-        {events.map((ev, i) => {
-          const row = <ListRow key={i} status={rowStatus(board, ev.refId)} id={ev.refId} title={titleOf(ev.refId)} meta={activityMeta(ev)} age={shortTime(ev.when)} selected={i === openEvent} onClick={() => open(ev.refId)} />;
+        {rows.map(({ ev, more }) => {
+          // DD-041: one row per view is selected; a record open from Needs you is selected there.
+          const selected = openId === ev.refId && !needs.some((n) => n.refId === openId);
+          const hint = activityText(ev) + (more ? ` · and ${plural(more, 'earlier event')}` : '');
+          const row = <ListRow status={rowStatus(board, ev.refId)} id={ev.refId} title={titleOf(ev.refId)} age={shortTime(ev.when)} selected={selected} onClick={() => open(ev.refId)} />;
           // An event on a done record fades a little (Terje, 1 Dec): 72%, as the older decisions,
           // lighter than a done row's 50%, so its meta grey stays above the faint grey. Full under
           // the pointer, as a done row.
           return recordStatus(board, ev.refId)?.shape === 'done' ? (
-            <div key={i} className="pm-activity-done opacity-72 hover:opacity-100 focus-within:opacity-100">
+            <div key={ev.refId} className="pm-activity-done pm-row-hint opacity-72 hover:opacity-100 focus-within:opacity-100" title={hint}>
               {row}
             </div>
           ) : (
-            row
+            <Hover key={ev.refId} hint={hint}>
+              {row}
+            </Hover>
           );
         })}
       </div>

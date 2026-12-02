@@ -74,11 +74,17 @@ test('the content sits on a panel inset 8px in the frame, with no divider and no
   await page.locator('.pm-nav').getByText('Activity').click();
   await expect(page).toHaveURL(/\/e2e\/activity$/);
   await expect(page.locator('.pm-needs')).toContainText('SB-002');
-  // A row names the record, and its meta says who did what.
+  // A row names the record and its age (SB-041); who did what is on hover.
   const row = page.locator('.pm-activity .list-row', { hasText: 'SB-001' });
   await expect(row.locator('.list-row-title')).toHaveText('Wire the frontier');
-  await expect(row.locator('.list-row-meta')).toHaveText('claude commented · First note');
-  await expect(page.locator('.pm-topbar')).toContainText('1 needs you');
+  await expect(row.locator('.list-row-meta')).toHaveCount(0);
+  await expect(row.locator('.list-row-age')).toBeVisible();
+  // The age is the one meta, and it keeps the right edge (12px in), as a meta does.
+  const [rb, ab] = [(await row.boundingBox())!, (await row.locator('.list-row-age').boundingBox())!];
+  expect(Math.round(rb.x + rb.width - (ab.x + ab.width))).toBe(12);
+  await expect(row.locator('xpath=..')).toHaveAttribute('title', 'claude commented · First note');
+  // No help line in the top bar: the count is on the Needs you section.
+  await expect(page.locator('.pm-topbar-sub')).toHaveCount(0);
   await expect(page.locator('.pm-activity .list-row').first()).toBeVisible();
 });
 
@@ -267,7 +273,7 @@ test('the project map column heads show their shapes: frontier ring, blocked das
 });
 
 test("the board's other marks are Lucide icons at 14px in their label's colour", async ({ page }) => {
-  // Blocked: Ban, in the blocked chip's orange, on a card and in an inbox row's meta.
+  // Blocked: Ban, in the blocked chip's orange, on a card. An inbox row says it on hover (SB-041).
   await page.goto(`${B}/tickets`);
   const ORANGE = 'rgb(240, 136, 62)';
   const chipBan = cardOf(page, 'SB-003').locator('.chip').getByRole('img', { name: 'Blocked by' });
@@ -279,9 +285,7 @@ test("the board's other marks are Lucide icons at 14px in their label's colour",
   // The sidebar's live mark is Bob's live shape once the event stream is open.
   await expect(page.locator('[data-live="true"] svg.status-shape-live')).toHaveAttribute('aria-label', 'Live');
   await page.goto(`${B}/inbox`);
-  const metaBan = page.locator('.pm-content .list-row', { hasText: 'SB-003' }).locator('.list-row-meta').getByRole('img', { name: 'Blocked by' });
-  await expectOutlineIcon(metaBan, 14);
-  await expect(metaBan).toHaveCSS('color', ORANGE);
+  await expect(page.locator('.pm-content .pm-row-hint', { hasText: 'SB-003' })).toHaveAttribute('title', /Blocked by SB-002/);
   // Resolved: Check in the kind word's grey on the project map's resolved cards.
   await page.goto(`${B}/project/SPRINT-001`);
   const resolved = page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: 'Resolved' }) }).locator('.pm-card').first();
@@ -299,7 +303,7 @@ test('an Activity event on a done record fades to 72%, and to full under the poi
   // The open records' rows are not faded.
   const sb1 = page.locator('.pm-activity .list-row', { hasText: 'SB-001' });
   await expect(sb1).toHaveCSS('opacity', '1');
-  await expect(sb1.locator('..')).toHaveClass(/pm-activity/);
+  await expect(page.locator('.pm-activity-done', { hasText: 'SB-001' })).toHaveCount(0);
   await faded.hover();
   await expect(faded).toHaveCSS('opacity', '1');
   // Focused from the keyboard, with the pointer elsewhere, it is at full opacity too.
@@ -370,13 +374,14 @@ test('the open record is selected in each list, and moves with the open key', as
   await expectOnlySelected(page, page.locator('.pm-content .card', { hasText: 'TERM-001' }), 'TERM-001');
 });
 
-test('Activity selects one row for the open record: its newest event', async ({ page }) => {
-  // PLAN-001 has two events, the progress notes on its two tasks.
+test('Activity shows a record once, at its newest event, and selects that row', async ({ page }) => {
+  // PLAN-001 has two events, the progress notes on its two tasks: one row, newest first (SB-041).
   await page.goto(`${B}/activity?open=PLAN-001`);
   const rows = page.locator('.pm-activity .list-row', { hasText: 'PLAN-001' });
-  await expect(rows).toHaveCount(2);
-  await expectOnlySelected(page, rows.first(), 'PLAN-001');
-  await expectNotSelected(rows.nth(1));
+  await expect(rows).toHaveCount(1);
+  await expect(page.locator('.pm-activity .list-row-id').first()).toHaveText('PLAN-001');
+  await expect(rows.locator('xpath=..')).toHaveAttribute('title', 'agent progressed · Task 1 — made it · and 1 earlier event');
+  await expectOnlySelected(page, rows, 'PLAN-001');
   // A record with a needs-you row: that row is the one.
   await page.goto(`${B}/activity?open=SB-002`);
   await expectOnlySelected(page, page.locator('.pm-needs .list-row', { hasText: 'SB-002' }), 'SB-002');
@@ -462,8 +467,8 @@ test('no text in any main view is 700', async ({ page }) => {
 
 test('kind and priority words are in sentence case wherever they label something', async ({ page }) => {
   await page.goto(`${B}/inbox`);
-  await expect(page.locator('.pm-content .list-row', { hasText: 'SB-001' }).locator('.list-row-meta')).toContainText('Task');
-  await expect(page.locator('.pm-content .list-row', { hasText: 'SB-001' }).locator('.list-row-meta')).toContainText('High');
+  // SB-041: an inbox row's kind and priority are on hover.
+  await expect(page.locator('.pm-content .pm-row-hint', { hasText: 'SB-001' })).toHaveAttribute('title', /^Task · High priority/);
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('.pm-qo-input').fill('SB-002');
   await expect(page.locator('.pm-qo-row').first()).toContainText('Grill');

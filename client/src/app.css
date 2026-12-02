@@ -87,3 +87,7 @@
 .md-term { color: var(--text-blue); border-bottom: 1px dotted currentColor; cursor: pointer; }
 .md-term:hover { border-bottom-style: solid; }
 .md-term-ambiguous { color: var(--text-yellow); border-bottom: 1px dashed currentColor; cursor: help; }
+
+/* BOB GAP: a ListRow with an age and no meta draws the age next to the title, since only the meta
+   has margin-left: auto. SB-041's rows have one meta, often the age: keep it on the right edge. */
+.list-row-title + .list-row-age { margin-left: auto; }

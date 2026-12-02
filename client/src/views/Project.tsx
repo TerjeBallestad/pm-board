@@ -177,9 +177,12 @@ function Column({
       {/* DD-042: the head shows the column's status shape, 14px, as the kanban's column heads do. */}
       <div className="flex items-center gap-2 px-0.5 pt-1 pb-2.5">
         {dot}
-        <span className={cx('pm-pcol-title text-heading', dim && 'text-secondary')}>{title}</span>
+        {/* SB-041: the hint shows on hover, not all the time. */}
+        <span className={cx('pm-pcol-title text-heading', dim && 'text-secondary')} title={hint}>
+          {title}
+        </span>
         <span className={monoDim}>{count}</span>
-        {hint && <span className="ml-auto text-caption text-muted">{hint}</span>}
+        
       </div>
       <div className="flex flex-col gap-2">{children}</div>
     </section>
