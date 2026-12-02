@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Comment, Design, Item, Plan, Sprint, TestEntry } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import {
@@ -39,6 +39,63 @@ const TASK_STATUS: Record<string, string> = {
 const CLOSE_MS = 120;
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+
+/**
+ * SB-029: the panel holds focus as Bob's Modal does. It takes focus when it opens and when it shows
+ * another record, keeps Tab and Shift+Tab inside it, and on close gives focus back to the row or
+ * card that opened it. 0.x's slide-over did none of this.
+ */
+function useFocusTrap(id: string, closing: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  // The element that had focus when the panel opened: the clicked row or card. A panel opened
+  // from the URL has none (focus is on the body).
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null));
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!closing) ref.current?.focus({ preventScroll: true });
+  }, [id, closing]);
+  useEffect(() => {
+    const restore = () => {
+      if (restored.current) return;
+      restored.current = true;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+    if (closing) return restore();
+    const box = ref.current;
+    if (!box) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const all = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (!all.length) return e.preventDefault();
+      const first = all[0];
+      const last = all[all.length - 1];
+      const at = document.activeElement;
+      if (e.shiftKey && (at === first || at === box || !box.contains(at))) (e.preventDefault(), last.focus());
+      else if (!e.shiftKey && (at === last || !box.contains(at))) (e.preventDefault(), first.focus());
+    };
+    // Focus that leaves by another way (a click behind the scrim cannot, but a script or the
+    // browser's own find can) comes back to the panel.
+    const onFocusIn = (e: FocusEvent) => {
+      if (e.target instanceof Node && !box.contains(e.target) && !(e.target as Element).closest?.('[role="region"]')) box.focus({ preventScroll: true });
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('focusin', onFocusIn);
+    };
+  }, [closing, opener]);
+  // With reduced motion the panel goes at once, with no closing render: give focus back then.
+  useEffect(
+    () => () => {
+      if (!restored.current && opener?.isConnected) opener.focus({ preventScroll: true });
+    },
+    [opener],
+  );
+  return ref;
+}
+
 /**
  * The detail panel for ?open=KEY. Read-only in 1.x until the write API exists. DD-039: it floats
  * inset 8px with radius 12 and a translucent 1px border, slides 8px and fades in over 180ms, and
@@ -68,6 +125,7 @@ function Panel({ id, closing }: { id: string; closing: boolean }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [close, closing]);
   const found = findEntity(board, id);
+  const dialog = useFocusTrap(id, closing);
   return (
     <div
       // The scrim fades in over 150ms (from @starting-style) and out with the panel, in 120ms.
@@ -79,13 +137,16 @@ function Panel({ id, closing }: { id: string; closing: boolean }) {
     >
       <div
         className={cx(
-          'pm-slide surface-panel m-(--panel-inset) flex w-[min(780px,calc(100vw-2*var(--panel-inset)))] flex-col overflow-hidden rounded-xl border border-translucent shadow-floating',
+          'pm-slide surface-panel m-(--panel-inset) flex outline-none w-[min(780px,calc(100vw-2*var(--panel-inset)))] flex-col overflow-hidden rounded-xl border border-translucent shadow-floating',
           closing ? 'motion-safe:animate-slide-out' : 'motion-safe:animate-slide-in',
         )}
         data-closing={closing || undefined}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
+        aria-modal="true"
         aria-label={id}
+        ref={dialog}
+        tabIndex={-1}
       >
         {!found ? (
           <>

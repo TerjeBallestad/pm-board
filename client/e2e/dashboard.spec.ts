@@ -221,3 +221,35 @@ test('an unknown board says so', async ({ page }) => {
   await page.goto('/no-such-board/tickets');
   await expect(page.getByText('There is no board called “no-such-board”.')).toBeVisible();
 });
+
+test('the detail panel takes focus, keeps Tab inside, and gives focus back on close (SB-029)', async ({ page }) => {
+  // Opened from the URL: the panel has focus, and Tab and Shift+Tab stay in it.
+  await page.goto(`${B}/inbox?open=SB-001`);
+  const panel = page.locator('.pm-slide');
+  await expect(panel).toBeFocused();
+  const inPanel = () => page.evaluate(() => !!document.activeElement?.closest('.pm-slide'));
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press('Tab');
+    expect(await inPanel()).toBe(true);
+  }
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press('Shift+Tab');
+    expect(await inPanel()).toBe(true);
+  }
+  // Opened from a row with the keyboard: Escape gives focus back to that row.
+  await page.goto(`${B}/inbox`);
+  const row = page.locator('.pm-content .list-row', { hasText: 'SB-003' });
+  await row.focus();
+  await page.keyboard.press('Enter');
+  await expect(panel).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(row).toBeFocused();
+  // Opened with a click on a card, closed with the panel's close button: the card has focus again.
+  await page.goto(`${B}/tickets`);
+  await card(page, 'SB-001').click();
+  await expect(panel).toBeFocused();
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('.pm-column .pm-card', { hasText: 'SB-001' })).toBeFocused();
+});
