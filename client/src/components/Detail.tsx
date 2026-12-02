@@ -66,6 +66,8 @@ function useFocusTrap(id: string, closing: boolean) {
     if (!box) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
+      // Quick open (⌘K) floats above the panel and holds its own focus.
+      if (document.activeElement?.closest('.pm-qo')) return;
       const all = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === document.activeElement);
       if (!all.length) return e.preventDefault();
       const first = all[0];
@@ -77,7 +79,7 @@ function useFocusTrap(id: string, closing: boolean) {
     // Focus that leaves by another way (a click behind the scrim cannot, but a script or the
     // browser's own find can) comes back to the panel.
     const onFocusIn = (e: FocusEvent) => {
-      if (e.target instanceof Node && !box.contains(e.target) && !(e.target as Element).closest?.('[role="region"]')) box.focus({ preventScroll: true });
+      if (e.target instanceof Node && !box.contains(e.target) && !(e.target as Element).closest?.('.pm-qo')) box.focus({ preventScroll: true });
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('focusin', onFocusIn);

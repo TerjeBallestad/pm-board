@@ -265,3 +265,12 @@ test('the board switch is in the sidebar, and help shows on hover, not all the t
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByText('E2E Board')).toBeVisible();
 });
+
+test('quick open keeps focus while the detail panel is open (SB-029)', async ({ page }) => {
+  await page.goto(`${B}/inbox?open=SB-001`);
+  await expect(page.locator('.pm-slide')).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.locator('.pm-qo-input')).toBeFocused();
+  await page.keyboard.type('SB-002');
+  await expect(page.locator('.pm-qo-input')).toHaveValue('SB-002');
+});
