@@ -41,29 +41,55 @@ const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 
+/** The id of the panel's title: the dialog is named by it. */
+const TITLE_ID = 'pm-detail-title';
+
+/** What lies behind the panel: inert while it is open, so neither Tab nor a screen reader reaches it. */
+const behind = () => document.querySelectorAll<HTMLElement>('.pm-sidebar, .pm-panel');
+const setBehindInert = (on: boolean) => behind().forEach((el) => (el.inert = on));
+
+/**
+ * Where focus goes when the panel closes: the element that opened it, if it is still there; else
+ * the record's row or card (opened from ⌘K, or the row was drawn again); else the main content.
+ */
+function focusBack(opener: HTMLElement | null, id: string) {
+  if (opener?.isConnected) return opener.focus({ preventScroll: true });
+  const ids = document.querySelectorAll<HTMLElement>('.pm-content .list-row-id, .pm-content .pm-card-id, .pm-content button > span:first-child');
+  const row = [...ids].find((el) => el.textContent?.trim() === id)?.closest<HTMLElement>('.list-row, .pm-card, button');
+  if (row) return row.focus({ preventScroll: true });
+  document.querySelector<HTMLElement>('main.pm-panel')?.focus({ preventScroll: true });
+}
+
 /**
  * SB-029: the panel holds focus as Bob's Modal does. It takes focus when it opens and when it shows
- * another record, keeps Tab and Shift+Tab inside it, and on close gives focus back to the row or
- * card that opened it. 0.x's slide-over did none of this.
+ * another record, keeps Tab and Shift+Tab inside it, makes what lies behind it inert, and on close
+ * gives focus back to the row or card that opened it. 0.x's slide-over did none of this.
  */
 function useFocusTrap(id: string, closing: boolean) {
   const ref = useRef<HTMLDivElement>(null);
-  // The element that had focus when the panel opened: the clicked row or card. A panel opened
-  // from the URL has none (focus is on the body).
-  const [opener] = useState(() => (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null));
+  // The element that had focus when the panel opened: the clicked row or card. None for a panel
+  // opened from the URL or from ⌘K (focus is on the body then).
+  const opener = useRef<HTMLElement | null>(null);
   const restored = useRef(false);
+  const shownId = useRef(id);
+  shownId.current = id;
   useEffect(() => {
-    if (!closing) ref.current?.focus({ preventScroll: true });
+    if (closing) return;
+    // Opened, or opened again during the close: focus goes back on the next close.
+    restored.current = false;
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && at !== document.body && !ref.current?.contains(at) && !at.closest('.pm-qo')) opener.current = at;
+    ref.current?.focus({ preventScroll: true });
   }, [id, closing]);
   useEffect(() => {
-    const restore = () => {
-      if (restored.current) return;
-      restored.current = true;
-      if (opener?.isConnected) opener.focus({ preventScroll: true });
-    };
-    if (closing) return restore();
+    if (closing) {
+      setBehindInert(false);
+      if (!restored.current) (restored.current = true), focusBack(opener.current, shownId.current);
+      return;
+    }
     const box = ref.current;
     if (!box) return;
+    setBehindInert(true);
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
       // Quick open (⌘K) floats above the panel and holds its own focus.
@@ -76,8 +102,7 @@ function useFocusTrap(id: string, closing: boolean) {
       if (e.shiftKey && (at === first || at === box || !box.contains(at))) (e.preventDefault(), last.focus());
       else if (!e.shiftKey && (at === last || !box.contains(at))) (e.preventDefault(), first.focus());
     };
-    // Focus that leaves by another way (a click behind the scrim cannot, but a script or the
-    // browser's own find can) comes back to the panel.
+    // Focus that leaves by another way (a script, or the browser's own find) comes back.
     const onFocusIn = (e: FocusEvent) => {
       if (e.target instanceof Node && !box.contains(e.target) && !(e.target as Element).closest?.('.pm-qo')) box.focus({ preventScroll: true });
     };
@@ -87,13 +112,14 @@ function useFocusTrap(id: string, closing: boolean) {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('focusin', onFocusIn);
     };
-  }, [closing, opener]);
+  }, [closing]);
   // With reduced motion the panel goes at once, with no closing render: give focus back then.
   useEffect(
     () => () => {
-      if (!restored.current && opener?.isConnected) opener.focus({ preventScroll: true });
+      setBehindInert(false);
+      if (!restored.current) (restored.current = true), focusBack(opener.current, shownId.current);
     },
-    [opener],
+    [],
   );
   return ref;
 }
@@ -146,7 +172,7 @@ function Panel({ id, closing }: { id: string; closing: boolean }) {
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label={id}
+        aria-labelledby={TITLE_ID}
         ref={dialog}
         tabIndex={-1}
       >
@@ -154,7 +180,7 @@ function Panel({ id, closing }: { id: string; closing: boolean }) {
           <>
             <Header id={id} kind={null} chip="Not found" />
             <div className={slideBody}>
-              <p className={dimText}>No record {id} on this board. It may be archived, or the key may be wrong.</p>
+              <p id={TITLE_ID} className={dimText}>No record {id} on this board. It may be archived, or the key may be wrong.</p>
             </div>
           </>
         ) : found.kind === 'item' ? (
@@ -312,7 +338,7 @@ function ItemDetail({ item }: { item: Item }) {
     <>
       <Header id={item.id} kind={itemKind(item)} chip={chip} sub={`updated ${relativeTime(item.updatedAt)}`} start={{ entity: item, kind: 'item' }} />
       <div className={slideBody}>
-        <h1 className={docTitle}>{item.title}</h1>
+        <h1 id={TITLE_ID} className={docTitle}>{item.title}</h1>
         <Meta items={[['Stage', item.stage], ['Priority', item.priority], ['Project', sprint ? `${sprint.id} — ${sprint.name}` : null]]} />
         {item.assignee && (
           <div className={chipsRow}>
@@ -359,7 +385,7 @@ function DesignDetail({ d }: { d: Design }) {
     <>
       <Header id={d.id} kind="design" chip="Map" sub={`updated ${relativeTime(d.updatedAt)}`} start={{ entity: d, kind: 'design' }} />
       <div className={slideBody}>
-        <h1 className={docTitle}>{d.title}</h1>
+        <h1 id={TITLE_ID} className={docTitle}>{d.title}</h1>
         <Meta items={[['Stage', d.stage], ['Project', sprint ? `${sprint.id} — ${sprint.name}` : null]]} />
         {linked.length > 0 && (
           <>
@@ -406,7 +432,7 @@ function PlanDetail({ p }: { p: Plan }) {
     <>
       <Header id={p.id} kind="plan" chip="Plan" sub={`updated ${relativeTime(p.updatedAt)}`} start={{ entity: p, kind: 'plan' }} />
       <div className={slideBody}>
-        <h1 className={docTitle}>{displayTitle(p)}</h1>
+        <h1 id={TITLE_ID} className={docTitle}>{displayTitle(p)}</h1>
         <Meta items={[['Stage', p.stage], ['Project', sprint ? `${sprint.id} — ${sprint.name}` : null], ['Tasks', `${done}/${tasks.length} done`]]} />
         {(ctx.setupNotes || ctx.relevantFiles || dd) && (
           <details className="mb-4 rounded-sm border border-subtle px-3 py-2">
@@ -498,7 +524,7 @@ function SprintDetail({ s }: { s: Sprint }) {
         start={{ entity: s, kind: 'sprint' }}
       />
       <div className={slideBody}>
-        <h1 className={docTitle}>{s.name || s.id}</h1>
+        <h1 id={TITLE_ID} className={docTitle}>{s.name || s.id}</h1>
         {s.problemStatement && (
           <blockquote className="mb-4 rounded-r-sm border-l-3 border-l-indigo-9 bg-accent-tint px-3.5 py-2.5 text-base">
             <strong>Destination:</strong> {s.problemStatement}

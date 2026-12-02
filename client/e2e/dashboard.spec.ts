@@ -274,3 +274,43 @@ test('quick open keeps focus while the detail panel is open (SB-029)', async ({ 
   await page.keyboard.type('SB-002');
   await expect(page.locator('.pm-qo-input')).toHaveValue('SB-002');
 });
+
+test('the panel is named by its title, makes the page behind it inert, and gives focus back without an opener', async ({ page }) => {
+  await page.goto(`${B}/inbox?open=SB-001`);
+  await expect(page.getByRole('dialog', { name: '[task] Wire the frontier' })).toBeFocused();
+  await expect(page.locator('.pm-sidebar')).toHaveAttribute('inert', '');
+  await expect(page.locator('main.pm-panel')).toHaveAttribute('inert', '');
+  // Opened from the URL: no opener, so focus goes to the record's row.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pm-slide')).toHaveCount(0);
+  await expect(page.locator('.pm-sidebar')).not.toHaveAttribute('inert');
+  await expect(page.locator('main.pm-panel')).not.toHaveAttribute('inert');
+  await expect(page.locator('.pm-content .list-row', { hasText: 'SB-001' })).toBeFocused();
+  // Opened from ⌘K: the quick open row is gone on close, so focus goes to the record's row.
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.locator('.pm-qo-input').fill('SB-003');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.pm-slide')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pm-content .list-row', { hasText: 'SB-003' })).toBeFocused();
+  // A record with no row in the view: focus goes to the main content.
+  await page.goto(`${B}/inbox?open=DD-001`);
+  await expect(page.locator('.pm-slide')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('main.pm-panel')).toBeFocused();
+});
+
+test('a panel opened again during its close still gives focus back on the next close', async ({ page }) => {
+  await page.goto(`${B}/inbox`);
+  const row = page.locator('.pm-content .list-row', { hasText: 'SB-003' });
+  await row.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.pm-slide')).toBeFocused();
+  // Escape gives focus to the row at once; Enter opens the record again inside the 120ms close.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.pm-slide:not([data-closing])')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pm-slide')).toHaveCount(0);
+  await expect(row).toBeFocused();
+});
