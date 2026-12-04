@@ -91,3 +91,7 @@
 /* BOB GAP: a ListRow with an age and no meta draws the age next to the title, since only the meta
    has margin-left: auto. SB-041's rows have one meta, often the age: keep it on the right edge. */
 .list-row-title + .list-row-age { margin-left: auto; }
+
+/* BOB GAP: Bob 2.3's Tooltip positioner has no z-index, so the detail panel (z-40), quick open
+   (z-50) and Bob's Modal (200) draw over its tooltips. A tooltip sits above every layer. */
+[role='presentation']:has(> .tooltip) { z-index: 500; }

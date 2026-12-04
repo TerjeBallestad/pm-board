@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expectTooltip } from './tooltips';
 
 // DD-039's layout in pm-board, on Bob 2.0's tokens, with 2.1's selected state and IconButton
 // (DD-041): the frame and the inset panel, no rail, the kanban's columns, the floating detail
@@ -52,7 +53,9 @@ test('the sidebar search hovers with a fill, and the Activity row says what its 
   const rest = await css(search, 'background-color');
   await search.hover();
   await expect(search).not.toHaveCSS('background-color', rest);
-  await expect(page.locator('.pm-nav').getByTitle('1 needs you')).toBeVisible();
+  // SB-038: the Activity row's count in words, in Bob's Tooltip after the rail delay.
+  await page.locator('.pm-nav button', { hasText: 'Activity' }).hover();
+  await expectTooltip(page, '1 needs you');
 });
 
 test('the content sits on a panel inset 8px in the frame, with no divider and no rail', async ({ page }) => {
@@ -82,7 +85,8 @@ test('the content sits on a panel inset 8px in the frame, with no divider and no
   // The age is the one meta, and it keeps the right edge (12px in), as a meta does.
   const [rb, ab] = [(await row.boundingBox())!, (await row.locator('.list-row-age').boundingBox())!];
   expect(Math.round(rb.x + rb.width - (ab.x + ab.width))).toBe(12);
-  await expect(row.locator('xpath=..')).toHaveAttribute('title', 'claude commented · First note');
+  await row.locator('.pm-row-hint').hover();
+  await expectTooltip(page, 'claude commented · First note');
   // No help line in the top bar: the count is on the Needs you section.
   await expect(page.locator('.pm-topbar-sub')).toHaveCount(0);
   await expect(page.locator('.pm-activity .list-row').first()).toBeVisible();
@@ -285,7 +289,8 @@ test("the board's other marks are Lucide icons at 14px in their label's colour",
   // The sidebar's live mark is Bob's live shape once the event stream is open.
   await expect(page.locator('[data-live="true"] svg.status-shape-live')).toHaveAttribute('aria-label', 'Live');
   await page.goto(`${B}/inbox`);
-  await expect(page.locator('.pm-content .pm-row-hint', { hasText: 'SB-003' })).toHaveAttribute('title', /Blocked by SB-002/);
+  await page.locator('.pm-content .pm-row-hint', { hasText: 'Blocked work' }).hover();
+  await expect(page.locator('[role="tooltip"]')).toContainText('Blocked by SB-002');
   // Resolved: Check in the kind word's grey on the project map's resolved cards.
   await page.goto(`${B}/project/SPRINT-001`);
   const resolved = page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: 'Resolved' }) }).locator('.pm-card').first();
@@ -376,11 +381,14 @@ test('the open record is selected in each list, and moves with the open key', as
 
 test('Activity shows a record once, at its newest event, and selects that row', async ({ page }) => {
   // PLAN-001 has two events, the progress notes on its two tasks: one row, newest first (SB-041).
-  await page.goto(`${B}/activity?open=PLAN-001`);
+  await page.goto(`${B}/activity`);
   const rows = page.locator('.pm-activity .list-row', { hasText: 'PLAN-001' });
   await expect(rows).toHaveCount(1);
   await expect(page.locator('.pm-activity .list-row-id').first()).toHaveText('PLAN-001');
-  await expect(rows.locator('xpath=..')).toHaveAttribute('title', 'agent progressed · Task 1 — made it · and 1 earlier event');
+  // The hover hint, before the panel's scrim covers the list.
+  await rows.locator('.pm-row-hint').hover();
+  await expectTooltip(page, 'agent progressed · Task 1 — made it · and 1 earlier event');
+  await page.goto(`${B}/activity?open=PLAN-001`);
   await expectOnlySelected(page, rows, 'PLAN-001');
   // A record with a needs-you row: that row is the one.
   await page.goto(`${B}/activity?open=SB-002`);
@@ -468,7 +476,8 @@ test('no text in any main view is 700', async ({ page }) => {
 test('kind and priority words are in sentence case wherever they label something', async ({ page }) => {
   await page.goto(`${B}/inbox`);
   // SB-041: an inbox row's kind and priority are on hover.
-  await expect(page.locator('.pm-content .pm-row-hint', { hasText: 'SB-001' })).toHaveAttribute('title', /^Task · High priority/);
+  await page.locator('.pm-content .pm-row-hint', { hasText: 'Wire the frontier' }).hover();
+  await expect(page.locator('[role="tooltip"]')).toContainText(/^Task · High priority/);
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('.pm-qo-input').fill('SB-002');
   await expect(page.locator('.pm-qo-row').first()).toContainText('Grill');

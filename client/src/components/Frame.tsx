@@ -1,4 +1,4 @@
-import { Icon, NavRow, SearchInput, SectionLabel, SegToggle, StatusDot } from '@terjeballestad/bob';
+import { Icon, NavRow, SearchInput, SectionLabel, SegToggle, StatusDot, Tooltip } from '@terjeballestad/bob';
 import { Activity, Archive, Check, ChevronsUpDown, ArrowUpRight, BookOpen, Box, FileText, Inbox, ListChecks, Scale, Search, SquareKanban } from 'lucide-react';
 import { useBoardCtx } from '../BoardContext';
 import { collectNeedsYou, computeProjects, isResolvedStage, isTicket, KINDS, navCounts, projectProgress, ticketKind } from '../model';
@@ -23,6 +23,19 @@ export const VIEWS = [
 /** "1 needs you", "2 need you": the Activity view's count, in words. */
 const needYou = (n: number) => `${n} ${n === 1 ? 'needs' : 'need'} you`;
 
+/**
+ * A sidebar row with a hover hint. NavRow takes no ref, so the Tooltip sits on a wrapper that holds
+ * only the row: the wrapper takes the pointer, and the row's focus reaches it. With no hint the
+ * tooltip stays shut, and the tree stays the same, so the row does not remount when a hint comes.
+ */
+function NavItem({ hint, children }: { hint: string | null; children: React.ReactElement }) {
+  return (
+    <Tooltip label={hint ?? ''} delay="rail" placement="right" open={hint ? undefined : false}>
+      <div className="pm-nav-item flex flex-col">{children}</div>
+    </Tooltip>
+  );
+}
+
 export type ViewName = (typeof VIEWS)[number]['view'] | 'project';
 
 export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; projectId?: string; onQuickOpen: () => void }) {
@@ -44,31 +57,35 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
     <aside className="pm-sidebar flex flex-col gap-0.5 overflow-y-auto px-2.5 py-3.5">
       <div className="flex items-center gap-2 px-1.5 pt-0.5 pb-2.5">
         {/* SB-041: the board switch lives here, in the sidebar: the board's name opens every board. */}
-        <button className="pm-board-switch group flex min-w-0 flex-1 cursor-pointer items-center gap-2.25 border-0 bg-transparent p-0 text-left" onClick={() => navigate('/')} title="Switch board" aria-label={`${board.config.name || board.slug}: switch board`}>
-          <span className="size-4.5 shrink-0 rounded-chip bg-linear-135/srgb from-indigo-9 to-purple-9" />
-          <span className="truncate text-heading">{board.config.name || board.slug}</span>
-          <Icon icon={ChevronsUpDown} className="shrink-0 text-muted group-hover:text-primary" />
-        </button>
-        <span data-live={live} title={live ? 'Live: changes appear as they happen' : 'Not connected: reload to see changes'}>
-          {/* DD-042: Bob's live shape while the event stream is open; a dashed ring while it is not. */}
-          <StatusDot shape={live ? 'live' : 'dashed'} label={live ? 'Live' : 'Not connected'} className="pm-live-status" />
-        </span>
+        {/* SB-038: the sidebar's tooltips wait Bob's rail delay, 1s: the pointer passes over them. */}
+        <Tooltip label="Switch board" delay="rail" placement="bottom">
+          <button className="pm-board-switch group flex min-w-0 flex-1 cursor-pointer items-center gap-2.25 border-0 bg-transparent p-0 text-left" onClick={() => navigate('/')} aria-label={`${board.config.name || board.slug}: switch board`}>
+            <span className="size-4.5 shrink-0 rounded-chip bg-linear-135/srgb from-indigo-9 to-purple-9" />
+            <span className="truncate text-heading">{board.config.name || board.slug}</span>
+            <Icon icon={ChevronsUpDown} className="shrink-0 text-muted group-hover:text-primary" />
+          </button>
+        </Tooltip>
+        {/* The live state is a tab stop, so a keyboard shows its tooltip too. */}
+        <Tooltip label={live ? 'Live: changes appear as they happen' : 'Not connected: reload to see changes'} delay="rail" placement="bottom">
+          <span data-live={live} tabIndex={0} className="pm-live inline-flex rounded-chip">
+            {/* DD-042: Bob's live shape while the event stream is open; a dashed ring while it is not. */}
+            <StatusDot shape={live ? 'live' : 'dashed'} label={live ? 'Live' : 'Not connected'} className="pm-live-status" />
+          </span>
+        </Tooltip>
       </div>
-      {/* SB-041: the shortcut shows on hover, never as a chip in the button (Bob's Tooltip is SB-038). */}
-      <button className="mx-1 mb-3 flex h-(--control-sm) cursor-pointer items-center gap-1.5 rounded-md border border-input bg-input px-2.5 text-body text-muted hover:bg-panel-hover hover:text-primary" onClick={onQuickOpen} title="Search · ⌘K">
-        <Icon icon={Search} />
-        <span className="flex-1 text-left">Search</span>
-      </button>
+      {/* SB-041: the shortcut shows on hover, never as a chip in the button. SB-038: the search
+          button is the sidebar's one action, so it waits the toolbar delay. */}
+      <Tooltip label="Search" keys={['⌘', 'K']} placement="right">
+        <button className="pm-search mx-1 mb-3 flex h-(--control-sm) cursor-pointer items-center gap-1.5 rounded-md border border-input bg-input px-2.5 text-body text-muted hover:bg-panel-hover hover:text-primary" onClick={onQuickOpen}>
+          <Icon icon={Search} />
+          <span className="flex-1 text-left">Search</span>
+        </button>
+      </Tooltip>
       <nav className="pm-nav flex flex-col gap-px">
         {VIEWS.map((v) => (
-          <NavRow
-            key={v.view}
-            label={v.view === 'activity' && counts.activity ? <span title={needYou(counts.activity)}>{v.label}</span> : v.label}
-            count={v.view in counts ? counts[v.view] : null}
-            active={view === v.view}
-            icon={v.icon}
-            onClick={() => go(v.view)}
-          />
+          <NavItem key={v.view} hint={v.view === 'activity' && counts.activity ? needYou(counts.activity) : null}>
+            <NavRow label={v.label} count={v.view in counts ? counts[v.view] : null} active={view === v.view} icon={v.icon} onClick={() => go(v.view)} />
+          </NavItem>
         ))}
       </nav>
       <SectionLabel className="mt-3.5">Projects</SectionLabel>
@@ -93,7 +110,14 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
             />
           );
         })}
-        {projects.length > shown.length && <div className="px-2.5 py-1 text-caption text-muted" title="Search with ⌘K to open the others">+ {projects.length - shown.length} more</div>}
+        {projects.length > shown.length && (
+          // Opens search, where the other projects are.
+          <Tooltip label="Search the others" keys={['⌘', 'K']} delay="rail" placement="right">
+            <button className="pm-more cursor-pointer rounded-chip border-0 bg-transparent px-2.5 py-1 text-left text-caption text-muted hover:text-primary" onClick={onQuickOpen}>
+              + {projects.length - shown.length} more
+            </button>
+          </Tooltip>
+        )}
         {projects.length === 0 && <div className="px-2.5 py-1 text-caption text-muted">No open projects.</div>}
       </div>
       <SectionLabel className="mt-3.5">Kinds</SectionLabel>
@@ -180,9 +204,12 @@ export function Topbar({
           />
         )}
         <SearchInput placeholder="Filter…" value={search} onChange={(e) => setSearch(e.target.value)} className="w-50" />
-        <span className="pm-readonly cursor-help rounded-chip border border-dashed border-strong px-1.75 py-0.5 font-mono text-tiny text-muted" title="pm 1.x shows boards read-only until the write API (PLAN-001 Task 6). Use the pm CLI to change things.">
-          read-only
-        </span>
+        {/* A description in place of keys, wrapped at Bob's 280px. A tab stop, so a keyboard reads it. */}
+        <Tooltip label="pm 1.x shows boards read-only until the write API (PLAN-001 Task 6). Use the pm CLI to change things." placement="bottom">
+          <span tabIndex={0} className="pm-readonly cursor-help rounded-chip border border-dashed border-strong px-1.75 py-0.5 font-mono text-tiny text-muted">
+            read-only
+          </span>
+        </Tooltip>
       </div>
     </header>
   );

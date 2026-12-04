@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Card, ListRow, SectionLabel, StatusDot } from '@terjeballestad/bob';
+import { Card, ListRow, SectionLabel, StatusDot, Tooltip } from '@terjeballestad/bob';
 import { api, type Design, type Item, type Plan } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import { Markdown } from '../components/Markdown';
@@ -33,15 +33,18 @@ const sectionDot = <StatusDot state="solid" color="var(--text-muted)" size={7} s
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
- * SB-041: a list row shows its id, its title and one piece of meta. The rest shows on hover, as
- * the row's native title until Bob has a Tooltip (SB-038), and in full in the detail panel.
+ * SB-041: a list row shows its id, its title and one piece of meta. The rest shows on hover, in
+ * Bob's Tooltip (SB-038), and in full in the detail panel. The tooltip sits on the title text, not
+ * on the row: on a full-width row it would show far from the pointer, and ListRow takes no ref. It
+ * waits the rail delay, 1s: the pointer passes over many rows on its way. The row is the control,
+ * so a keyboard reads the rest in the panel.
  */
-function Hover({ hint, children }: { hint: string; children: React.ReactNode }) {
-  // Always the same element, so a row does not remount when its first hint arrives.
+function hinted(title: string, hint: string) {
+  // Always the same elements, so a row does not remount when its first hint arrives.
   return (
-    <div className="pm-row-hint" title={hint || undefined}>
-      {children}
-    </div>
+    <Tooltip label={hint} delay="rail" open={hint ? undefined : false}>
+      <span className="pm-row-hint">{title}</span>
+    </Tooltip>
   );
 }
 
@@ -187,9 +190,7 @@ export function InboxView() {
           .filter(Boolean)
           .join(' · ');
         return (
-          <Hover key={t.id} hint={hint}>
-            <ListRow status={rowStatus(board, t.id)} id={t.id} title={displayTitle(t)} age={shortTime(t.createdAt)} selected={openId === t.id} onClick={() => open(t.id)} />
-          </Hover>
+          <ListRow key={t.id} status={rowStatus(board, t.id)} id={t.id} title={hinted(displayTitle(t), hint)} age={shortTime(t.createdAt)} selected={openId === t.id} onClick={() => open(t.id)} />
         );
       })}
     </div>
@@ -202,9 +203,7 @@ export function DocumentsView() {
   const row = (d: Design) => {
     const linked = (d.linkedItems || d.itemIds || []).length;
     return (
-      <Hover key={d.id} hint={linked ? `${linked} linked` : ''}>
-        <ListRow status={rowStatus(board, d.id)} id={d.id} title={displayTitle(d)} age={shortTime(d.updatedAt)} done={d.stage === 'done'} selected={openId === d.id} onClick={() => open(d.id)} />
-      </Hover>
+      <ListRow key={d.id} status={rowStatus(board, d.id)} id={d.id} title={hinted(displayTitle(d), linked ? `${linked} linked` : '')} age={shortTime(d.updatedAt)} done={d.stage === 'done'} selected={openId === d.id} onClick={() => open(d.id)} />
     );
   };
   // DD-039: done items sit in their own group below the open ones.
@@ -240,9 +239,7 @@ export function PlansView() {
     // The status shape already fills with the tasks done; the counts and project are on hover.
     const hint = [total ? `${done}/${total} tasks` : '', sprintName(p.sprintId) ?? ''].filter(Boolean).join(' · ');
     return (
-      <Hover key={p.id} hint={hint}>
-        <ListRow status={rowStatus(board, p.id)} id={p.id} title={displayTitle(p)} age={shortTime(p.updatedAt)} done={p.stage === 'done'} selected={openId === p.id} onClick={() => open(p.id)} />
-      </Hover>
+      <ListRow key={p.id} status={rowStatus(board, p.id)} id={p.id} title={hinted(displayTitle(p), hint)} age={shortTime(p.updatedAt)} done={p.stage === 'done'} selected={openId === p.id} onClick={() => open(p.id)} />
     );
   };
   const active = plans.filter((p) => p.stage !== 'done');
@@ -458,18 +455,14 @@ export function ActivityView() {
           // DD-041: one row per view is selected; a record open from Needs you is selected there.
           const selected = openId === ev.refId && !needs.some((n) => n.refId === openId);
           const hint = activityText(ev) + (more ? ` · and ${plural(more, 'earlier event')}` : '');
-          const row = <ListRow status={rowStatus(board, ev.refId)} id={ev.refId} title={titleOf(ev.refId)} age={shortTime(ev.when)} selected={selected} onClick={() => open(ev.refId)} />;
           // An event on a done record fades a little (Terje, 1 Dec): 72%, as the older decisions,
           // lighter than a done row's 50%, so its meta grey stays above the faint grey. Full under
-          // the pointer, as a done row.
-          return recordStatus(board, ev.refId)?.shape === 'done' ? (
-            <div key={ev.refId} className="pm-activity-done pm-row-hint opacity-72 hover:opacity-100 focus-within:opacity-100" title={hint}>
-              {row}
+          // the pointer, as a done row. Always the same element, so a row does not remount.
+          const done = recordStatus(board, ev.refId)?.shape === 'done';
+          return (
+            <div key={ev.refId} className={cx(done && 'pm-activity-done opacity-72 hover:opacity-100 focus-within:opacity-100')}>
+              <ListRow status={rowStatus(board, ev.refId)} id={ev.refId} title={hinted(titleOf(ev.refId), hint)} age={shortTime(ev.when)} selected={selected} onClick={() => open(ev.refId)} />
             </div>
-          ) : (
-            <Hover key={ev.refId} hint={hint}>
-              {row}
-            </Hover>
           );
         })}
       </div>

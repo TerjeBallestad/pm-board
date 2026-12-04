@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Icon, ProgressBar, StatusDot } from '@terjeballestad/bob';
+import { Icon, ProgressBar, StatusDot, Tooltip } from '@terjeballestad/bob';
 import { Check, Flag } from 'lucide-react';
 import type { Item } from '../api';
 import { useBoardCtx } from '../BoardContext';
@@ -19,7 +19,7 @@ import { cardButton, cx, doneItem, empty, emptyInline, hint, monoDim, waitChip }
 import { itemKind } from '../components/kinds';
 import { TicketCard } from '../components/TicketCard';
 import { IconText } from '../components/IconText';
-import { shortTime } from '../time';
+import { relativeTime, shortTime } from '../time';
 import { TicketsView } from './Lists';
 
 const STRIP_CAP = 4;
@@ -177,10 +177,17 @@ function Column({
       {/* DD-042: the head shows the column's status shape, 14px, as the kanban's column heads do. */}
       <div className="flex items-center gap-2 px-0.5 pt-1 pb-2.5">
         {dot}
-        {/* SB-041: the hint shows on hover, not all the time. */}
-        <span className={cx('pm-pcol-title text-heading', dim && 'text-secondary')} title={hint}>
-          {title}
-        </span>
+        {/* SB-041: the hint shows on hover, not all the time. SB-038: in Bob's Tooltip, and the
+            title is a tab stop when it has one, so a keyboard shows it too. */}
+        {hint ? (
+          <Tooltip label={hint}>
+            <span tabIndex={0} className={cx('pm-pcol-title rounded-chip text-heading', dim && 'text-secondary')}>
+              {title}
+            </span>
+          </Tooltip>
+        ) : (
+          <span className={cx('pm-pcol-title text-heading', dim && 'text-secondary')}>{title}</span>
+        )}
         <span className={monoDim}>{count}</span>
       </div>
       <div className="flex flex-col gap-2">{children}</div>
@@ -192,11 +199,15 @@ function Frontier({ t }: { t: Item }) {
   const { open } = useBoardCtx();
   const kind = ticketKind(t);
   const claim = t.assignee ? (
-    <span title={`claimed ${t.assignedAt || ''}`}>
-      <IconText icon={Flag} label="Claimed by" className="font-mono text-tiny text-gold">
-        {t.assignee}
-      </IconText>
-    </span>
+    // SB-038: the claim time on hover. The card is the control, so this is hover only; the panel
+    // shows the claim time to a keyboard.
+    <Tooltip label={t.assignedAt ? `Claimed ${relativeTime(t.assignedAt)}` : 'Claimed'}>
+      <span className="pm-claim">
+        <IconText icon={Flag} label="Claimed by" className="font-mono text-tiny text-gold">
+          {t.assignee}
+        </IconText>
+      </span>
+    </Tooltip>
   ) : isHitl(kind) ? (
     <span className="text-caption text-secondary">needs a session</span>
   ) : (

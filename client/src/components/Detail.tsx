@@ -15,7 +15,7 @@ import {
   unresolvedBlockers,
   type EntityKind,
 } from '../model';
-import { Avatar, Button, Chip, Icon, IconButton, SectionLabel } from '@terjeballestad/bob';
+import { Avatar, Button, Chip, Icon, IconButton, SectionLabel, Tooltip } from '@terjeballestad/bob';
 import { cardId, cx, dimText, doneItem, emptyInline, files, hoverRow, monoDim, plainButton, section, waitChip } from '../classes';
 import { Ban, Check, Flag, Play, X } from 'lucide-react';
 import { IconText } from './IconText';
@@ -233,12 +233,18 @@ function Header({
       <div className="ml-auto flex items-center gap-1.5">
         {cmd && (
           // DD-042: Lucide's play in Button's 14px icon slot (the SB-028 map's Start).
-          <Button size="sm" variant="primary" icon={Play} onClick={copy} title={cmd}>
-            Start
-          </Button>
+          // SB-038: the tooltip names the command the button copies.
+          <Tooltip label={`Copy: ${cmd}`} placement="bottom">
+            <Button size="sm" variant="primary" icon={Play} onClick={copy}>
+              Start
+            </Button>
+          </Tooltip>
         )}
-        {/* DD-041: an icon-only control is Bob's IconButton, here with Lucide's x (DD-042). */}
-        <IconButton aria-label="Close" icon={X} onClick={close} />
+        {/* DD-041: an icon-only control is Bob's IconButton, here with Lucide's x (DD-042). Escape
+            closes the panel too, so the tooltip shows the key. */}
+        <Tooltip label="Close" keys={['Esc']} placement="bottom">
+          <IconButton aria-label="Close" icon={X} onClick={close} />
+        </Tooltip>
       </div>
     </div>
   );
