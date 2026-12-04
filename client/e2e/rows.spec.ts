@@ -117,6 +117,16 @@ test('Activity: who did what is a chip; needs you shows why, the record chips an
   await expect(chip(page.locator('.pm-activity .list-row', { hasText: 'PLAN-001' }), 'tasks')).toHaveText('1/2');
 });
 
+test('the project map cards and the kanban show the priority mark', async ({ page }) => {
+  await page.goto(`${B}/project/SPRINT-001`);
+  const frontier = page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: 'Frontier' }) });
+  await expect(frontier.locator('.pm-card', { hasText: 'SB-001' }).locator('svg.pm-priority')).toHaveAttribute('data-priority', 'high');
+  await page.goto(`${B}/tickets`);
+  await expect(page.locator('.pm-card', { hasText: 'Wire the frontier' }).locator('svg.pm-priority')).toHaveAttribute('data-priority', 'high');
+  // No priority, no mark on a card.
+  await expect(page.locator('.pm-card', { hasText: 'Blocked work' }).locator('.pm-priority, .pm-priority-none')).toHaveCount(0);
+});
+
 test('on a narrow list the project chips go first, then labels; rows stay 33px on one line', async ({ page }) => {
   const long = 'A very long project name that goes on and on past any chip';
   await page.route('**/api/boards/e2e/sprints', async (route) => {

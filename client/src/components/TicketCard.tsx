@@ -4,7 +4,7 @@
 //
 // DD-039: the id and the kind word are grey; the kind shows only as its mark before the id: the
 // kind's icon in the kind's colour (DD-042).
-// Priority is grey, except urgent and critical. A blocked chip keeps its orange. A done card is
+// Priority is Linear's mark (RowParts' PriorityIcon): grey bars, urgent in its colour. A blocked chip keeps its orange. A done card is
 // at 50% opacity, and at full opacity under the pointer.
 //
 // DD-041: the card of the record open in the detail panel is selected (Bob's Card `selected`: the
@@ -16,7 +16,8 @@ import { Ban } from 'lucide-react';
 import { useBoardCtx } from '../BoardContext';
 import { cx } from '../classes';
 import { IconText } from './IconText';
-import { KindMark, priorityTone, sentence, type MarkKind } from './kinds';
+import { KindMark, sentence, type MarkKind } from './kinds';
+import { PriorityIcon, priorityLevel } from './RowParts';
 
 export interface TicketCardProps {
   id: string;
@@ -46,8 +47,13 @@ export function TicketCard({ id, kind, label, title, age, priority, blocked, not
         <KindMark kind={kind} />
         <span className="pm-card-id font-mono text-id text-muted">{id}</span>
         {label && <span className="pm-card-label inline-flex self-center text-micro text-muted">{typeof label === 'string' ? sentence(label) : label}</span>}
-        {priority && <span className={cx('text-micro', priorityTone(priority))}>{sentence(priority)}</span>}
-        {age && <span className="ml-auto font-mono text-tiny text-muted">{age}</span>}
+        {/* TASK-042: the priority is Linear's mark, as on the rows, at the card's right with the age. */}
+        {(priorityLevel(priority) || age) && (
+          <span className="ml-auto inline-flex items-center gap-2 self-center">
+            {priorityLevel(priority) && <PriorityIcon priority={priority} />}
+            {age && <span className="font-mono text-tiny text-muted">{age}</span>}
+          </span>
+        )}
       </div>
       <div className="pm-card-title text-item text-primary">{title}</div>
       {(blocked || note || progress) && (

@@ -127,7 +127,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
         </Column>
         <Column title="Blocked" count={blocked.length} hint="Behind the fog" dim dot={<StatusDot shape="dashed" className="pm-pcol-status" />}>
           {blocked.map((t) => (
-            <TicketCard key={t.id} id={t.id} kind={itemKind(t)} label={ticketKind(t)} title={displayTitle(t)} onClick={() => open(t.id)}>
+            <TicketCard key={t.id} id={t.id} kind={itemKind(t)} label={ticketKind(t)} title={displayTitle(t)} priority={t.priority} onClick={() => open(t.id)}>
               <div className={pcardFoot}>
                 <span className={hint}>waits on</span>
                 {unresolvedBlockers(t, index).map((b) => (
@@ -214,7 +214,7 @@ function Frontier({ t }: { t: Item }) {
     <span className={hint}>{t.stage}</span>
   );
   return (
-    <TicketCard id={t.id} kind={itemKind(t)} label={kind} title={displayTitle(t)} age={shortTime(t.updatedAt || t.createdAt)} onClick={() => open(t.id)}>
+    <TicketCard id={t.id} kind={itemKind(t)} label={kind} title={displayTitle(t)} age={shortTime(t.updatedAt || t.createdAt)} priority={t.priority} onClick={() => open(t.id)}>
       <div className={pcardFoot}>{claim}</div>
     </TicketCard>
   );

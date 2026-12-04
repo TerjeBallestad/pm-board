@@ -119,9 +119,12 @@ test('a card shows its kind as its 14px icon in the kind colour, with a grey id,
   await card.hover();
   await expect(card).toHaveCSS('background-color', 'rgb(40, 41, 43)');
   expect(await css(card, 'box-shadow')).toBe(shadow);
-  // High priority is grey; the blocked chip keeps its orange.
+  // High priority is Linear's three bars in the grey (TASK-042), not a word.
   const sb1 = cardOf(page, 'SB-001');
-  await expect(sb1.getByText('High', { exact: true })).toHaveCSS('color', 'rgb(144, 145, 147)');
+  const prio = sb1.getByRole('img', { name: 'High priority' });
+  await expect(prio).toHaveAttribute('data-priority', 'high');
+  await expect(prio).toHaveCSS('color', 'rgb(144, 145, 147)');
+  await expect(sb1.getByText('High', { exact: true })).toHaveCount(0);
 });
 
 test('a done card is at 50% opacity, and full under the pointer', async ({ page }) => {
