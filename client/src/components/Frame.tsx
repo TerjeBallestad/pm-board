@@ -1,3 +1,4 @@
+import { useEffect, useId, useRef } from 'react';
 import { Icon, NavRow, SearchInput, SectionLabel, SegToggle, StatusDot, Tooltip } from '@terjeballestad/bob';
 import { Activity, Archive, Check, ChevronsUpDown, ArrowUpRight, BookOpen, Box, FileText, Inbox, ListChecks, Scale, Search, SquareKanban } from 'lucide-react';
 import { useBoardCtx } from '../BoardContext';
@@ -29,9 +30,23 @@ const needYou = (n: number) => `${n} ${n === 1 ? 'needs' : 'need'} you`;
  * tooltip stays shut, and the tree stays the same, so the row does not remount when a hint comes.
  */
 function NavItem({ hint, children }: { hint: string | null; children: React.ReactElement }) {
+  const id = useId();
+  const wrapper = useRef<HTMLDivElement>(null);
+  // BOB GAP: NavRow passes no aria props to its button, and the Tooltip links the wrapper, which
+  // never takes focus. The row's button names the hint itself, so a screen reader reads it.
+  useEffect(() => {
+    const row = wrapper.current?.querySelector('button');
+    if (hint) row?.setAttribute('aria-describedby', id);
+    else row?.removeAttribute('aria-describedby');
+  }, [hint, id]);
   return (
     <Tooltip label={hint ?? ''} delay="rail" placement="right" open={hint ? undefined : false}>
-      <div className="pm-nav-item flex flex-col">{children}</div>
+      <div ref={wrapper} className="pm-nav-item flex flex-col">
+        {children}
+        <span id={id} hidden>
+          {hint}
+        </span>
+      </div>
     </Tooltip>
   );
 }

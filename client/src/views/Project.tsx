@@ -114,7 +114,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
         </div>
       )}
       <div className="pm-pcols mt-2 grid grid-cols-[1fr_1fr_0.9fr] gap-4">
-        <Column title="Frontier" count={frontier.length} hint="unblocked · unclaimed" dot={<StatusDot shape="ring" className="pm-pcol-status" />}>
+        <Column title="Frontier" count={frontier.length} hint="Unblocked · unclaimed" dot={<StatusDot shape="ring" className="pm-pcol-status" />}>
           {frontier.map((t) => (
             <Frontier key={t.id} t={t} />
           ))}
@@ -125,7 +125,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
             </div>
           )}
         </Column>
-        <Column title="Blocked" count={blocked.length} hint="behind the fog" dim dot={<StatusDot shape="dashed" className="pm-pcol-status" />}>
+        <Column title="Blocked" count={blocked.length} hint="Behind the fog" dim dot={<StatusDot shape="dashed" className="pm-pcol-status" />}>
           {blocked.map((t) => (
             <TicketCard key={t.id} id={t.id} kind={itemKind(t)} label={ticketKind(t)} title={displayTitle(t)} onClick={() => open(t.id)}>
               <div className={pcardFoot}>
