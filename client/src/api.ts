@@ -28,6 +28,8 @@ export interface Item {
   updatedAt?: string;
   doneAt?: string;
   archivedAt?: string;
+  /** DD-043: the plan task that works on it (the server's States.cs reads it first). */
+  taskId?: string;
 }
 
 export interface TestEntry {

@@ -273,34 +273,37 @@ export function decisionGroups(decisions: Item[]) {
   return groups;
 }
 
-/** Per plans array: each key an open task names, to its plan; and the open plans. Built once, so a
- *  list of hundreds of issues does not scan every task's text for every row. */
-const planLinks = new WeakMap<Plan[], { links: Map<string, string>; open: Set<string> }>();
+/** Per plans array: each open task to its plan, each key an open task names to its plan, and the
+ *  open plans. Built once, so a list of hundreds of issues does not scan every task's text for
+ *  every row. */
+const planLinks = new WeakMap<Plan[], { tasks: Map<string, string>; links: Map<string, string>; open: Set<string> }>();
 
 /**
- * The open plan an issue is linked to (DD-043's "active"), or null. The board has no field that
- * links an issue to a plan task yet, so a link is what the data has today: an open task (not done)
- * of an open plan whose title, description, steps or verification names the issue's key, or an
- * issue whose `related` names an open plan.
+ * The open plan an issue is linked to (DD-043's "active"), or null, as the server's BoardFacts.ActivePlan
+ * answers it: first the issue's own link (`taskId`) to an open task of an open plan; then, for data
+ * from before the link, an open task whose title, description, steps or verification names the
+ * issue's key, or an open plan in the issue's `related`.
  */
 export function activePlanOf(b: Board, item: Item): string | null {
   let cache = planLinks.get(b.plans);
   if (!cache) {
+    const tasks = new Map<string, string>();
     const links = new Map<string, string>();
     for (const p of b.plans) {
       if (p.stage === 'done' || p.stage === 'closed') continue;
       for (const t of p.tasks || []) {
         if (t.status === 'done') continue;
+        tasks.set(t.id, p.id);
         const text = [t.title, t.description, Array.isArray(t.steps) ? t.steps.join('\n') : t.steps, t.verification].join('\n');
         // Whole keys only: "SB-123" names SB-123, not SB-12.
         for (const m of text.matchAll(/\b[A-Z]+-\d+\b/g)) if (!links.has(m[0])) links.set(m[0], p.id);
       }
     }
     const open = new Set(b.plans.filter((p) => p.stage !== 'done' && p.stage !== 'closed').map((p) => p.id));
-    planLinks.set(b.plans, (cache = { links, open }));
+    planLinks.set(b.plans, (cache = { tasks, links, open }));
   }
-  const { links, open } = cache;
-  return links.get(item.id) ?? (item.related || []).find((r) => open.has(r)) ?? null;
+  const { tasks, links, open } = cache;
+  return (item.taskId && tasks.get(item.taskId)) || links.get(item.id) || (item.related || []).find((r) => open.has(r)) || null;
 }
 
 /** DD-043's groups for an issue list, in order. The first that holds wins. */
