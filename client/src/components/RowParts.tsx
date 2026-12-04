@@ -1,0 +1,231 @@
+// Glanceable list rows, as Linear's (DD-043, TASK-042): priority, id, status shape, title, then
+// chips for what the record has (label, tasks, blocker, linked tickets, project, claim, who did
+// what), then the age. A chip shows only when its record has the data.
+//
+// BOB GAP: Bob 2.3's ListRow has no priority slot, and it puts the status before the id. pm-board
+// passes the priority as ListRow's `status` and puts the status shape after the id, in the id slot.
+// BOB GAP: Bob's Chip is a 4px tinted chip with no icon slot and no truncation. A row chip is an
+// outlined pill with an icon and a name that truncates (app.css, .pm-row-chip).
+// BOB GAP: Bob draws no priority icon and no progress ring. pm-board draws both here, as Bob draws
+// its status shapes: an SVG in currentColor.
+import type { ReactNode } from 'react';
+import { Chip, Icon, Tooltip, type ChipTone, type IconComponent } from '@terjeballestad/bob';
+import { Ban, Box, Check, Flag, Link2, ListChecks, MessageSquare } from 'lucide-react';
+import type { Design, Item, Plan } from '../api';
+import { cx } from '../classes';
+import { byId, taskProgress, unresolvedBlockers, type ActivityEvent, type Board } from '../model';
+import { KIND_COLOR, sentence } from './kinds';
+import { isClaimLive, StatusMark, recordStatus } from './status';
+
+// ---------- Priority ----------
+
+export type PriorityLevel = 'urgent' | 'high' | 'medium' | 'low';
+
+/** 0.x's priorities (critical, high, medium, low) and DD-043's (urgent, high, normal, low). Any other
+ *  word (makron has "polish" and "feature") is no priority: it is a label in the wrong field. */
+export function priorityLevel(p: string | null | undefined): PriorityLevel | null {
+  switch ((p || '').toLowerCase()) {
+    case 'urgent':
+    case 'critical':
+      return 'urgent';
+    case 'high':
+      return 'high';
+    case 'medium':
+    case 'normal':
+      return 'medium';
+    case 'low':
+      return 'low';
+    default:
+      return null;
+  }
+}
+
+const BARS: Record<Exclude<PriorityLevel, 'urgent'>, number> = { high: 3, medium: 2, low: 1 };
+const PRIORITY_LABEL: Record<PriorityLevel, string> = { urgent: 'Urgent', high: 'High priority', medium: 'Medium priority', low: 'Low priority' };
+
+/**
+ * Linear's priority mark, 14px. Urgent: a filled square with a cut-out "!", in the danger colour
+ * (DD-039: urgent keeps its colour). High, medium, low: 3, 2 or 1 of three bars in the meta grey;
+ * the bars not reached are the fill grey. No priority: an empty slot of the same width, so the ids
+ * stay in line. Drawn shapes, as Bob's status shapes are (DD-042 keeps filled set icons out; this
+ * is not a set icon).
+ */
+export function PriorityIcon({ priority }: { priority: string | null | undefined }) {
+  const level = priorityLevel(priority);
+  if (!level) return <span className="pm-priority pm-priority-none inline-block size-3.5 shrink-0" data-priority="none" aria-hidden />;
+  const label = PRIORITY_LABEL[level];
+  const svg =
+    level === 'urgent' ? (
+      <svg className="pm-priority text-danger-soft" data-priority="urgent" width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={label}>
+        <path fillRule="evenodd" fill="currentColor" d="M3 1h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2Zm3.1 2.5h1.8l-.25 4.75h-1.3Zm.9 5.6a.95.95 0 1 0 0 1.9.95.95 0 0 0 0-1.9Z" />
+      </svg>
+    ) : (
+      <svg className="pm-priority text-muted" data-priority={level} width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={label}>
+        {[0, 1, 2].map((i) => (
+          <rect key={i} x={1.5 + i * 4} y={9 - i * 3} width="3" height={4 + i * 3} rx="1" fill={i < BARS[level] ? 'currentColor' : 'var(--bg-fill-hover)'} data-on={i < BARS[level] || undefined} />
+        ))}
+      </svg>
+    );
+  // The row is the control, so the name shows on hover only; a screen reader reads the label.
+  return (
+    <Tooltip label={label} delay="rail">
+      <span className="pm-priority-slot inline-flex shrink-0">{svg}</span>
+    </Tooltip>
+  );
+}
+
+// ---------- Labels ----------
+
+const PREFIX = /^\s*\[([^\]\n]{1,24})\]\s*/;
+
+/** DD-043: a title prefix is a label. "[bug] Flaky login" is the label "bug" and the title
+ *  "Flaky login". A gap is the label "gap". */
+export function rowLabel(item: { title?: string; name?: string; type?: string }): { label: string | null; title: string } {
+  const raw = item.title || item.name || '(untitled)';
+  const m = PREFIX.exec(raw);
+  if (m) return { label: m[1].trim().toLowerCase(), title: raw.slice(m[0].length) };
+  return { label: item.type === 'gap' || item.type === 'concern' ? item.type : null, title: raw };
+}
+
+// ---------- Chips ----------
+
+/** Which chips go first when the row is narrow: 3 at under 760px of list, then 2 at under 560px. */
+type Rank = 1 | 2 | 3;
+
+export function RowChip({ kind, rank, icon, mark, iconLabel, dot, tone, mono, children }: { kind: string; rank: Rank; icon?: IconComponent; mark?: ReactNode; iconLabel?: string; dot?: string; tone?: ChipTone; mono?: boolean; children: ReactNode }) {
+  return (
+    <Chip tone={tone} className="pm-row-chip" data-chip={kind} data-rank={rank}>
+      {dot && <span className="pm-chip-dot" style={{ background: dot }} aria-hidden />}
+      {icon && <Icon icon={icon} label={iconLabel} />}
+      {mark}
+      <span className={cx('pm-chip-text', mono && 'font-mono')}>{children}</span>
+    </Chip>
+  );
+}
+
+/** A 12px ring that fills with done / total, in the meta grey (Linear's sub-issue ring). */
+function ProgressRing({ done, total }: { done: number; total: number }) {
+  const r = 4.5;
+  const c = 2 * Math.PI * r;
+  const f = total ? done / total : 0;
+  return (
+    <svg className="pm-chip-ring shrink-0" width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+      <circle cx="6" cy="6" r={r} fill="none" stroke="var(--bg-fill-hover)" strokeWidth="1.5" />
+      <circle cx="6" cy="6" r={r} fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray={`${c * f} ${c}`} transform="rotate(-90 6 6)" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export const labelChip = (label: string | null) =>
+  label ? (
+    <RowChip key="label" kind="label" rank={2} dot={label in KIND_COLOR ? KIND_COLOR[label as keyof typeof KIND_COLOR] : 'var(--text-muted)'}>
+      {sentence(label)}
+    </RowChip>
+  ) : null;
+
+const projectChip = (b: Board, sprintId?: string | null) => {
+  const s = sprintId ? b.sprints.find((x) => x.id === sprintId) : null;
+  return s ? (
+    <RowChip key="project" kind="project" rank={3} icon={Box}>
+      {s.name || s.id}
+    </RowChip>
+  ) : null;
+};
+
+const blockerChip = (blockers: string[]) =>
+  blockers.length ? (
+    <RowChip key="blocked" kind="blocked" rank={1} tone="orange" icon={Ban} iconLabel="Blocked by" mono>
+      {blockers[0]}
+      {blockers.length > 1 ? ` +${blockers.length - 1}` : ''}
+    </RowChip>
+  ) : null;
+
+const claimChip = (b: Board, item: Item) =>
+  item.stage !== 'done' && item.stage !== 'closed' && isClaimLive(item, b.config.claimTtlHours) ? (
+    <RowChip key="claim" kind="claim" rank={1} tone="claim" icon={Flag} iconLabel="Claimed by">
+      {item.assignee}
+    </RowChip>
+  ) : null;
+
+const tasksChip = (p: Plan) => {
+  const { done, total } = taskProgress(p);
+  return total ? (
+    <RowChip key="tasks" kind="tasks" rank={2} mark={<ProgressRing done={done} total={total} />}>
+      <span className="font-mono" aria-label={`${done} of ${total} tasks done`}>{`${done}/${total}`}</span>
+    </RowChip>
+  ) : null;
+};
+
+const linkedChip = (d: Design) => {
+  const n = (d.linkedItems || d.itemIds || []).length;
+  return n ? (
+    <RowChip key="linked" kind="linked" rank={3} icon={Link2} iconLabel="Linked tickets">
+      {n}
+    </RowChip>
+  ) : null;
+};
+
+const VERB_ICON: Record<string, IconComponent> = { 'commented on': MessageSquare, progressed: ListChecks, resolved: Check };
+const VERB_LABEL: Record<string, string> = { 'commented on': 'Commented', progressed: 'Progressed', resolved: 'Resolved' };
+
+/** Activity: who did what, as the icon of what and the name of who. "board resolved" is the check alone. */
+export const actorChip = (ev: ActivityEvent) => (
+  <RowChip key="actor" kind="actor" rank={1} icon={VERB_ICON[ev.verb] ?? MessageSquare} iconLabel={VERB_LABEL[ev.verb] ?? ev.verb}>
+    {ev.verb === 'resolved' ? 'Resolved' : ev.author}
+  </RowChip>
+);
+
+/** Needs you: why the record waits on Terje ("Grill session"). Orange: a state that needs you. */
+export const reasonChip = (reason: string) => (
+  <RowChip key="reason" kind="reason" rank={1} tone="orange">
+    {reason}
+  </RowChip>
+);
+
+type Rec = { kind: 'item'; e: Item } | { kind: 'design'; e: Design } | { kind: 'plan'; e: Plan };
+
+export function findRecord(b: Board, id: string): Rec | null {
+  const item = b.items.find((i) => i.id === id);
+  if (item) return { kind: 'item', e: item };
+  const plan = b.plans.find((p) => p.id === id);
+  if (plan) return { kind: 'plan', e: plan };
+  const design = b.designs.find((d) => d.id === id);
+  if (design) return { kind: 'design', e: design };
+  return null;
+}
+
+/** The chips a record's data gives, in Linear's order: progress, label, blocker, linked, project,
+ *  then who holds it. Records with no data give none. */
+export function recordChips(b: Board, rec: Rec | null): ReactNode[] {
+  if (!rec) return [];
+  if (rec.kind === 'item') {
+    const t = rec.e;
+    const blockers = t.stage === 'done' || t.stage === 'closed' ? [] : unresolvedBlockers(t, byId(b.items));
+    return [labelChip(rowLabel(t).label), blockerChip(blockers), projectChip(b, t.sprintId), claimChip(b, t)].filter(Boolean);
+  }
+  if (rec.kind === 'plan') return [tasksChip(rec.e), projectChip(b, rec.e.sprintId)].filter(Boolean);
+  return [linkedChip(rec.e), projectChip(b, rec.e.sprintId)].filter(Boolean);
+}
+
+/** The chips as ListRow's meta, or nothing when there are none (no empty chip row). */
+export function chipsMeta(chips: ReactNode[]) {
+  return chips.length ? <span className="pm-row-chips">{chips}</span> : undefined;
+}
+
+/** ListRow's id slot: the id, then its status shape (DD-043's order: priority, id, status, title). */
+export function idWithStatus(b: Board, id: string) {
+  return (
+    <span className="pm-row-idstatus">
+      <span className="pm-row-key">{id}</span>
+      <StatusMark status={recordStatus(b, id)} />
+    </span>
+  );
+}
+
+/** A record's priority for ListRow's status slot: an item's priority, else the empty slot. */
+export function rowPriority(rec: Rec | null) {
+  return <PriorityIcon priority={rec?.kind === 'item' ? rec.e.priority : null} />;
+}
+
+/** The title without its label prefix, for a row whose label is a chip. */
+export const rowTitle = (e: { title?: string; name?: string; type?: string }) => rowLabel(e).title;

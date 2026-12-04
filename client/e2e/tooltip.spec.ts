@@ -76,13 +76,13 @@ test('the sidebar rows wait the rail delay, and a row hint sits on its title', a
   // Activity's count, in words, after the rail delay, 1s.
   expect(await rest(page, page.locator('.pm-nav button', { hasText: 'Activity' }))).toBeGreaterThan(RAIL);
   await expectTooltip(page, '1 needs you');
-  // A row's kind, priority and blockers (SB-041), on its title text.
-  expect(await rest(page, page.locator('.pm-content .list-row', { hasText: 'SB-003' }).locator('.pm-row-hint'))).toBeGreaterThan(RAIL);
-  await expectTooltip(page, 'Task · Blocked by SB-002');
-  // Activity: who did what, on the row's title.
+  // A row's priority mark names itself (TASK-042): the rows' rail delay too.
+  expect(await rest(page, page.locator('.pm-content .list-row', { hasText: 'SB-001' }).locator('.pm-priority-slot'))).toBeGreaterThan(RAIL);
+  await expectTooltip(page, 'High priority');
+  // Activity: what was said, on the row's title; who did it is the row's chip.
   await page.goto(`${B}/activity`);
-  await page.locator('.pm-activity .list-row', { hasText: 'SB-001' }).locator('.pm-row-hint').hover();
-  await expectTooltip(page, 'claude commented · First note');
+  expect(await rest(page, page.locator('.pm-activity .list-row', { hasText: 'SB-001' }).locator('.pm-row-hint'))).toBeGreaterThan(RAIL);
+  await expectTooltip(page, 'First note');
 });
 
 test('keyboard focus shows the tooltip at once', async ({ page }) => {

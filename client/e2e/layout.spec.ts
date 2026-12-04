@@ -77,16 +77,16 @@ test('the content sits on a panel inset 8px in the frame, with no divider and no
   await page.locator('.pm-nav').getByText('Activity').click();
   await expect(page).toHaveURL(/\/e2e\/activity$/);
   await expect(page.locator('.pm-needs')).toContainText('SB-002');
-  // A row names the record and its age (SB-041); who did what is on hover.
+  // A row names the record, who did what as a chip (TASK-042), and its age; what was said is on hover.
   const row = page.locator('.pm-activity .list-row', { hasText: 'SB-001' });
   await expect(row.locator('.list-row-title')).toHaveText('Wire the frontier');
-  await expect(row.locator('.list-row-meta')).toHaveCount(0);
+  await expect(row.locator('.pm-row-chip[data-chip="actor"]')).toHaveText('claude');
   await expect(row.locator('.list-row-age')).toBeVisible();
-  // The age is the one meta, and it keeps the right edge (12px in), as a meta does.
+  // The age keeps the right edge (12px in), after the chips.
   const [rb, ab] = [(await row.boundingBox())!, (await row.locator('.list-row-age').boundingBox())!];
   expect(Math.round(rb.x + rb.width - (ab.x + ab.width))).toBe(12);
   await row.locator('.pm-row-hint').hover();
-  await expectTooltip(page, 'claude commented · First note');
+  await expectTooltip(page, 'First note');
   // No help line in the top bar: the count is on the Needs you section.
   await expect(page.locator('.pm-topbar-sub')).toHaveCount(0);
   await expect(page.locator('.pm-activity .list-row').first()).toBeVisible();
@@ -197,18 +197,22 @@ test('every nav row has its 16px outline icon in the label colour; the active ro
   await expectKindIcon(research.locator('.pm-kind-mark'), 16, 'rgb(123, 164, 240)');
 });
 
-const statusOf = (row: Locator) => row.locator('.list-row-status svg.status-shape');
-/** Every row in the list has a status shape, and every id starts at the same x. */
+// TASK-042 (DD-043): the status shape sits after the id; ListRow's status slot holds the priority.
+const statusOf = (row: Locator) => row.locator('svg.status-shape');
+/** Every row in the list has a status shape, and every id and every shape starts at the same x. */
 async function expectIdsInLine(rows: Locator) {
   await expect(rows.first()).toBeVisible();
   const all = await rows.all();
   expect(all.length).toBeGreaterThan(1);
   const xs = new Set<number>();
+  const shapes = new Set<number>();
   for (const row of all) {
     await expect(statusOf(row)).toHaveCount(1);
     xs.add((await row.locator('.list-row-id').boundingBox())!.x);
+    shapes.add((await statusOf(row).boundingBox())!.x);
   }
   expect([...xs]).toHaveLength(1);
+  expect([...shapes]).toHaveLength(1);
 }
 
 test('every list row shows its stage as a status shape, and the ids stay in line', async ({ page }) => {
@@ -288,9 +292,13 @@ test("the board's other marks are Lucide icons at 14px in their label's colour",
   expect((await cardOf(page, 'SB-003').locator('.chip').boundingBox())!.height).toBe(18);
   // The sidebar's live mark is Bob's live shape once the event stream is open.
   await expect(page.locator('[data-live="true"] svg.status-shape-live')).toHaveAttribute('aria-label', 'Live');
+  // An inbox row says it in its blocked chip (TASK-042): Ban in the chip's orange, then the key.
   await page.goto(`${B}/inbox`);
-  await page.locator('.pm-content .pm-row-hint', { hasText: 'Blocked work' }).hover();
-  await expect(page.locator('[role="tooltip"]')).toContainText('Blocked by SB-002');
+  const blocked = page.locator('.pm-content .list-row', { hasText: 'Blocked work' }).locator('.pm-row-chip[data-chip="blocked"]');
+  await expect(blocked).toHaveText('SB-002');
+  const rowBan = blocked.getByRole('img', { name: 'Blocked by' });
+  await expectOutlineIcon(rowBan, 14);
+  await expect(rowBan).toHaveCSS('color', ORANGE);
   // Resolved: Check in the kind word's grey on the project map's resolved cards.
   await page.goto(`${B}/project/SPRINT-001`);
   const resolved = page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: 'Resolved' }) }).locator('.pm-card').first();
@@ -387,7 +395,9 @@ test('Activity shows a record once, at its newest event, and selects that row', 
   await expect(page.locator('.pm-activity .list-row-id').first()).toHaveText('PLAN-001');
   // The hover hint, before the panel's scrim covers the list.
   await rows.locator('.pm-row-hint').hover();
-  await expectTooltip(page, 'agent progressed · Task 1 — made it · and 1 earlier event');
+  await expectTooltip(page, 'Task 1 — made it · and 1 earlier event');
+  await expect(rows.locator('.pm-row-chip[data-chip="actor"]')).toHaveText('agent');
+  await expect(rows.locator('.pm-row-chip[data-chip="actor"]').getByRole('img', { name: 'Progressed' })).toHaveCount(1);
   await page.goto(`${B}/activity?open=PLAN-001`);
   await expectOnlySelected(page, rows, 'PLAN-001');
   // A record with a needs-you row: that row is the one.
@@ -475,9 +485,10 @@ test('no text in any main view is 700', async ({ page }) => {
 
 test('kind and priority words are in sentence case wherever they label something', async ({ page }) => {
   await page.goto(`${B}/inbox`);
-  // SB-041: an inbox row's kind and priority are on hover.
-  await page.locator('.pm-content .pm-row-hint', { hasText: 'Wire the frontier' }).hover();
-  await expect(page.locator('[role="tooltip"]')).toContainText(/^Task · High priority/);
+  // TASK-042: an inbox row's label is a chip; its priority is named on the mark.
+  const sb1 = page.locator('.pm-content .list-row', { hasText: 'Wire the frontier' });
+  await expect(sb1.locator('.pm-row-chip[data-chip="label"]')).toHaveText('Task');
+  await expect(sb1.getByRole('img', { name: 'High priority' })).toHaveCount(1);
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('.pm-qo-input').fill('SB-002');
   await expect(page.locator('.pm-qo-row').first()).toContainText('Grill');

@@ -3,9 +3,10 @@ import { Card, ListRow, SectionLabel, StatusDot, Tooltip } from '@terjeballestad
 import { api, type Design, type Item, type Plan } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import { Markdown } from '../components/Markdown';
-import { itemKind, sentence } from '../components/kinds';
-import { recordStatus, rowStatus, stageStatus, StatusMark } from '../components/status';
+import { itemKind } from '../components/kinds';
+import { recordStatus, stageStatus, StatusMark } from '../components/status';
 import { TicketCard } from '../components/TicketCard';
+import { actorChip, chipsMeta, findRecord, idWithStatus, reasonChip, recordChips, rowPriority, rowTitle } from '../components/RowParts';
 import { signpostHint } from '@shared/glossary.js';
 import {
   byId,
@@ -24,17 +25,21 @@ import {
 import { age, cx, ddHead, ddId, empty, emptyInline, featured, featuredTitle, hoverRow, monoDim, plainButton, chip } from '../classes';
 import { shortTime } from '../time';
 
-// DD-039: lists and kanbans use the full panel width.
-const list = 'flex flex-col';
+// DD-039: lists and kanbans use the full panel width. pm-rows is the container the row chips
+// measure, to drop the lower ones on a narrow list (app.css).
+const list = 'pm-rows flex flex-col';
 const groupLabel = 'mt-5.5 mb-2 text-label text-muted';
 /** A grey square before a section label: a view dot, grey by DD-039. */
 const sectionDot = <StatusDot state="solid" color="var(--text-muted)" size={7} square />;
 
+/** The id slot's width: the list's longest id, so the status shapes after the ids line up. */
+const idWidth = (ids: string[]) => ({ '--pm-id-ch': `${Math.max(6, ...ids.map((i) => i.length))}ch` }) as React.CSSProperties;
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
- * SB-041: a list row shows its id, its title and one piece of meta. The rest shows on hover, in
- * Bob's Tooltip (SB-038), and in full in the detail panel. The tooltip sits on the title text, not
+ * TASK-042 (DD-043): a row shows its priority, id, status, title, chips and age; the tooltip holds
+ * only what no chip shows (Activity's event text). The tooltip sits on the title text, not
  * on the row: on a full-width row it would show far from the pointer, and ListRow takes no ref. It
  * waits the rail delay, 1s: the pointer passes over many rows on its way. The row is the control,
  * so a keyboard reads the rest in the panel.
@@ -45,6 +50,24 @@ function hinted(title: string, hint: string) {
     <Tooltip label={hint} delay="rail" open={hint ? undefined : false}>
       <span className="pm-row-hint">{title}</span>
     </Tooltip>
+  );
+}
+
+/** A record's row: priority, id and status, title, the chips its data gives, and the age. */
+function RecordRow({ id, age, done, selected, title, chips, onClick }: { id: string; age?: string; done?: boolean; selected?: boolean; title?: React.ReactNode; chips?: React.ReactNode[]; onClick: () => void }) {
+  const { board } = useBoardCtx();
+  const rec = findRecord(board, id);
+  return (
+    <ListRow
+      status={rowPriority(rec)}
+      id={idWithStatus(board, id)}
+      title={title ?? (rec ? rowTitle(rec.e) : id)}
+      meta={chipsMeta([...(chips ?? []), ...recordChips(board, rec)])}
+      age={age}
+      done={done}
+      selected={selected}
+      onClick={onClick}
+    />
   );
 }
 
@@ -167,7 +190,6 @@ export function TicketsView({ projectId }: { projectId?: string }) {
 
 export function InboxView() {
   const { board, search, kinds, open, openId } = useBoardCtx();
-  const index = byId(board.items);
   const items = board.items
     .filter((i) => isTicket(i, board.config) && i.stage === 'inbox')
     .filter((i) => matchesSearch(i, search))
@@ -175,24 +197,10 @@ export function InboxView() {
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   if (!items.length) return <Empty>Inbox zero.</Empty>;
   return (
-    <div className={list}>
-      {items.map((t) => {
-        const kind = ticketKind(t);
-        const blockers = unresolvedBlockers(t, index);
-        const last = (t.comments || []).at(-1);
-        // The one meta is the age; the kind, priority, blockers and last comment are on hover.
-        const hint = [
-          kind && sentence(kind),
-          t.priority && `${sentence(t.priority)} priority`,
-          blockers.length > 0 && `Blocked by ${blockers.join(', ')}`,
-          last && `${last.author || 'Someone'} commented`,
-        ]
-          .filter(Boolean)
-          .join(' · ');
-        return (
-          <ListRow key={t.id} status={rowStatus(board, t.id)} id={t.id} title={hinted(displayTitle(t), hint)} age={shortTime(t.createdAt)} selected={openId === t.id} onClick={() => open(t.id)} />
-        );
-      })}
+    <div className={list} style={idWidth(items.map((t) => t.id))}>
+      {items.map((t) => (
+        <RecordRow key={t.id} id={t.id} age={shortTime(t.createdAt)} selected={openId === t.id} onClick={() => open(t.id)} />
+      ))}
     </div>
   );
 }
@@ -200,17 +208,12 @@ export function InboxView() {
 export function DocumentsView() {
   const { board, search, open, openId } = useBoardCtx();
   const designs = board.designs.filter((d) => matchesSearch(d, search)).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-  const row = (d: Design) => {
-    const linked = (d.linkedItems || d.itemIds || []).length;
-    return (
-      <ListRow key={d.id} status={rowStatus(board, d.id)} id={d.id} title={hinted(displayTitle(d), linked ? `${linked} linked` : '')} age={shortTime(d.updatedAt)} done={d.stage === 'done'} selected={openId === d.id} onClick={() => open(d.id)} />
-    );
-  };
+  const row = (d: Design) => <RecordRow key={d.id} id={d.id} age={shortTime(d.updatedAt)} done={d.stage === 'done'} selected={openId === d.id} onClick={() => open(d.id)} />;
   // DD-039: done items sit in their own group below the open ones.
   const active = designs.filter((d) => d.stage !== 'done');
   const done = designs.filter((d) => d.stage === 'done');
   return (
-    <div className={list}>
+    <div className={list} style={idWidth(designs.map((d) => d.id))}>
       <SectionLabel dot={sectionDot} action={<span className={monoDim}>{active.length}</span>}>
         Maps &amp; designs
       </SectionLabel>
@@ -232,20 +235,12 @@ export function PlansView() {
   const { board, search, open, openId } = useBoardCtx();
   const plans = board.plans.filter((p) => matchesSearch(p, search));
   if (!plans.length) return <Empty>No plans.</Empty>;
-  const sprintName = (id?: string | null) => board.sprints.find((s) => s.id === id)?.name ?? null;
   const sorted = (xs: Plan[]) => [...xs].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-  const row = (p: Plan) => {
-    const { done, total } = taskProgress(p);
-    // The status shape already fills with the tasks done; the counts and project are on hover.
-    const hint = [total ? `${done}/${total} tasks` : '', sprintName(p.sprintId) ?? ''].filter(Boolean).join(' · ');
-    return (
-      <ListRow key={p.id} status={rowStatus(board, p.id)} id={p.id} title={hinted(displayTitle(p), hint)} age={shortTime(p.updatedAt)} done={p.stage === 'done'} selected={openId === p.id} onClick={() => open(p.id)} />
-    );
-  };
+  const row = (p: Plan) => <RecordRow key={p.id} id={p.id} age={shortTime(p.updatedAt)} done={p.stage === 'done'} selected={openId === p.id} onClick={() => open(p.id)} />;
   const active = plans.filter((p) => p.stage !== 'done');
   const done = plans.filter((p) => p.stage === 'done');
   return (
-    <div className={list}>
+    <div className={list} style={idWidth(plans.map((p) => p.id))}>
       <SectionLabel dot={sectionDot} action={<span className={monoDim}>{active.length}</span>}>
         In flight
       </SectionLabel>
@@ -397,12 +392,11 @@ export function ArchiveView() {
   );
 }
 
-/** "claude commented · First note": who did what, and the first line of it when it is not the title. */
-function activityText(ev: { author: string; verb: string; text: string }) {
-  const what = `${ev.author} ${ev.verb.replace(/ on$/, '')}`;
-  if (ev.verb === 'resolved' || !ev.text) return what;
-  const line = ev.text.length > 80 ? `${ev.text.slice(0, 79)}…` : ev.text;
-  return `${what} · ${line}`;
+/** The first line of what the event said ("First note"), when it is not the title. Who did it is
+ *  the row's actor chip. */
+function activityText(ev: { verb: string; text: string }) {
+  if (ev.verb === 'resolved' || !ev.text) return '';
+  return ev.text.length > 80 ? `${ev.text.slice(0, 79)}…` : ev.text;
 }
 
 /**
@@ -418,7 +412,7 @@ export function ActivityView() {
   const entity = (id: string) => board.items.find((i) => i.id === id) ?? board.plans.find((pl) => pl.id === id) ?? board.designs.find((d) => d.id === id);
   const titleOf = (id: string) => {
     const e = entity(id);
-    return e ? displayTitle(e) : id;
+    return e ? rowTitle(e) : id;
   };
   const events = collectActivity(board);
   // Newest first: a need sorts by its record's newest event, or else by when the record changed.
@@ -435,7 +429,7 @@ export function ActivityView() {
     else rows.push({ ev, more: 0 });
   }
   return (
-    <div className={list}>
+    <div className={list} style={idWidth([...needs.map((n) => n.refId), ...rows.map((r) => r.ev.refId)])}>
       {needs.length > 0 && (
         <>
           <SectionLabel dot={<StatusDot state="solid" color="var(--text-orange)" size={7} square />} action={<span className={monoDim}>{needs.length}</span>}>
@@ -443,7 +437,7 @@ export function ActivityView() {
           </SectionLabel>
           <div className="pm-needs mb-4.5 flex flex-col">
             {needs.map((n) => (
-              <ListRow key={n.refId} status={rowStatus(board, n.refId)} id={n.refId} title={titleOf(n.refId)} meta={n.label.replace(/ on$/, '')} selected={openId === n.refId} onClick={() => open(n.refId)} />
+              <RecordRow key={n.refId} id={n.refId} chips={[reasonChip(n.label.replace(/ on$/, ''))]} age={shortTime(touched(n.refId))} selected={openId === n.refId} onClick={() => open(n.refId)} />
             ))}
           </div>
         </>
@@ -454,14 +448,15 @@ export function ActivityView() {
         {rows.map(({ ev, more }) => {
           // DD-041: one row per view is selected; a record open from Needs you is selected there.
           const selected = openId === ev.refId && !needs.some((n) => n.refId === openId);
-          const hint = activityText(ev) + (more ? ` · and ${plural(more, 'earlier event')}` : '');
+          // Who did what is the actor chip; the tooltip keeps the event's text, which no chip shows.
+          const hint = [activityText(ev), more ? `and ${plural(more, 'earlier event')}` : ''].filter(Boolean).join(' · ');
           // An event on a done record fades a little (Terje, 1 Dec): 72%, as the older decisions,
           // lighter than a done row's 50%, so its meta grey stays above the faint grey. Full under
           // the pointer, as a done row. Always the same element, so a row does not remount.
           const done = recordStatus(board, ev.refId)?.shape === 'done';
           return (
             <div key={ev.refId} className={cx(done && 'pm-activity-done opacity-72 hover:opacity-100 focus-within:opacity-100')}>
-              <ListRow status={rowStatus(board, ev.refId)} id={ev.refId} title={hinted(titleOf(ev.refId), hint)} age={shortTime(ev.when)} selected={selected} onClick={() => open(ev.refId)} />
+              <RecordRow id={ev.refId} title={hinted(titleOf(ev.refId), hint)} chips={[actorChip(ev)]} age={shortTime(ev.when)} selected={selected} onClick={() => open(ev.refId)} />
             </div>
           );
         })}

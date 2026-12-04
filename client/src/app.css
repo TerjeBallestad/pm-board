@@ -95,3 +95,26 @@
 /* BOB GAP: Bob 2.3's Tooltip positioner has no z-index, so the detail panel (z-40), quick open
    (z-50) and Bob's Modal (200) draw over its tooltips. A tooltip sits above every layer. */
 [role='presentation']:has(> .tooltip) { z-index: 500; }
+
+/* TASK-042 (DD-043): glanceable rows, as Linear's. See components/RowParts.tsx.
+   BOB GAP: ListRow has no priority slot and draws the status before the id. The id slot holds the
+   id and then the status shape; the id takes the list's longest id (--pm-id-ch), so the shapes line up. */
+.pm-row-idstatus { display: inline-flex; align-items: center; gap: 8px; }
+.pm-row-key { min-width: var(--pm-id-ch, 8ch); }
+/* BOB GAP: Bob's Chip is a tinted 4px chip with no icon slot or truncation. A row chip is Linear's
+   outlined pill: 22px, a 1px border, an icon or colour dot 6px before a name that truncates. */
+.chip.pm-row-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 22px; min-width: 0; max-width: 180px;
+  padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 9999px; background: transparent;
+}
+.chip.pm-row-chip.chip-neutral { color: var(--text-secondary); }
+.pm-row-chip .icon { flex-shrink: 0; }
+.pm-chip-dot { width: 8px; height: 8px; border-radius: 9999px; flex-shrink: 0; }
+.pm-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The chips sit right, before the age, on one line: they never wrap the row. The title truncates
+   first; on a narrow list the lower chips go (rank 3, then rank 2). */
+.list-row-meta:has(> .pm-row-chips) { min-width: 0; }
+.pm-row-chips { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.pm-rows { container-type: inline-size; }
+@container (max-width: 760px) { .pm-row-chip[data-rank='3'] { display: none; } }
+@container (max-width: 560px) { .pm-row-chip[data-rank='2'] { display: none; } }

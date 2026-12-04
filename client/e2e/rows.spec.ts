@@ -1,0 +1,143 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+// TASK-042 (DD-043): glanceable list rows, as Linear's. A row shows its priority mark, its id, its
+// status shape and its title, then a chip for each piece of data it has (label, tasks, blocker,
+// linked tickets, project, claim, who did what), then its age. A row with no data has no chips.
+// The chips stay on one line: on a narrow list the lower ones go, and the row keeps its 33px.
+//
+// ## Verified red-green: 2026-12-04 (TASK-042). Seven breaks at once failed seven tests, each at
+//   its own line: high priority as two bars (inbox), urgent in the grey (urgent), a claim chip for
+//   an expired claim (dashboard's live claim), the actor chip as the verb (Activity), plans with no
+//   tasks chip (documents and plans), no 760px container rule (narrow), and the id slot with no
+//   min-width (layout's ids in line, at its new shapes check). Alone, an empty chip row on a row
+//   with no data failed the inbox test.
+
+const B = '/e2e';
+const MUTED = 'rgb(144, 145, 147)';
+const DANGER_SOFT = 'rgb(212, 127, 130)'; // red 11: urgent keeps its colour (DD-039)
+const ORANGE = 'rgb(240, 136, 62)';
+
+const rowOf = (page: Page, id: string) => page.locator('.pm-content .list-row', { has: page.locator('.pm-row-key', { hasText: new RegExp(`^${id}$`) }) });
+const chip = (row: Locator, kind: string) => row.locator(`.pm-row-chip[data-chip="${kind}"]`);
+/** The kinds of chip on the row, in order. */
+async function chipKinds(row: Locator) {
+  // evaluateAll does not wait: wait for the row, which renders with its chips.
+  await row.waitFor();
+  return row.locator('.pm-row-chip').evaluateAll((els) => els.map((e) => e.getAttribute('data-chip')));
+}
+
+/** Serves the fixture's items with these changes, and these items added. */
+async function withItems(page: Page, change: Record<string, object>, add: object[] = []) {
+  await page.route('**/api/boards/e2e/items', async (route) => {
+    const items = await (await route.fetch()).json();
+    await route.fulfill({ json: [...items.map((i: { id: string }) => ({ ...i, ...(change[i.id] ?? {}) })), ...add] });
+  });
+}
+
+test('inbox: the priority mark, the label, blocker and project chips, and none on a row with no data', async ({ page }) => {
+  // SB-050: an inbox issue with no prefix, priority, blocker, project or claim.
+  await withItems(page, {}, [{ id: 'SB-050', type: 'issue', stage: 'inbox', title: 'A bare issue', blockedBy: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }]);
+  await page.goto(`${B}/inbox`);
+  // SB-001: high priority, three bars in the grey; the [task] prefix is the label, off the title.
+  const sb1 = rowOf(page, 'SB-001');
+  const prio = sb1.locator('.list-row-status svg.pm-priority');
+  await expect(prio).toHaveAttribute('data-priority', 'high');
+  await expect(prio).toHaveAttribute('aria-label', 'High priority');
+  await expect(prio.locator('rect[data-on]')).toHaveCount(3);
+  await expect(prio).toHaveCSS('color', MUTED);
+  await expect(sb1.locator('.list-row-title')).toHaveText('Wire the frontier');
+  expect(await chipKinds(sb1)).toEqual(['label', 'project']);
+  await expect(chip(sb1, 'label')).toHaveText('Task');
+  await expect(chip(sb1, 'label').locator('.pm-chip-dot')).toHaveCSS('background-color', 'rgb(96, 187, 131)'); // KIND_COLOR.task
+  await expect(chip(sb1, 'project')).toHaveText('Widget project');
+  await expect(chip(sb1, 'project').locator('svg.lucide-box')).toHaveCount(1);
+  // SB-003: no priority (an empty 14px slot), blocked by SB-002 in orange.
+  const sb3 = rowOf(page, 'SB-003');
+  await expect(sb3.locator('.pm-priority-none')).toHaveCount(1);
+  expect((await sb3.locator('.pm-priority-none').boundingBox())!.width).toBe(14);
+  expect(await chipKinds(sb3)).toEqual(['label', 'blocked', 'project']);
+  await expect(chip(sb3, 'blocked')).toHaveText('SB-002');
+  await expect(chip(sb3, 'blocked')).toHaveCSS('color', ORANGE);
+  // The chip is an outlined pill on one line, before the age.
+  await expect(chip(sb3, 'blocked')).toHaveCSS('border-radius', '9999px');
+  await expect(chip(sb3, 'blocked')).toHaveCSS('white-space', 'nowrap');
+  // SB-050: no chips at all, and no empty meta: the age keeps the right edge.
+  const bare = rowOf(page, 'SB-050');
+  await expect(bare.locator('.list-row-meta')).toHaveCount(0);
+  await expect(bare.locator('.pm-row-chip')).toHaveCount(0);
+  await expect(bare.locator('.pm-priority-none')).toHaveCount(1);
+  const [rb, ab] = [(await bare.boundingBox())!, (await bare.locator('.list-row-age').boundingBox())!];
+  expect(Math.round(rb.x + rb.width - (ab.x + ab.width))).toBe(12);
+});
+
+test('urgent is a filled mark in its colour; a live claim is a chip; an unknown priority is none', async ({ page }) => {
+  const now = new Date(Date.now() - 3600_000).toISOString();
+  await withItems(page, { 'SB-001': { priority: 'critical', assignee: 'claude', assignedAt: now }, 'SB-003': { priority: 'polish' } });
+  await page.goto(`${B}/inbox`);
+  const sb1 = rowOf(page, 'SB-001');
+  const prio = sb1.locator('svg.pm-priority');
+  await expect(prio).toHaveAttribute('data-priority', 'urgent');
+  await expect(prio).toHaveAttribute('aria-label', 'Urgent');
+  await expect(prio).toHaveCSS('color', DANGER_SOFT);
+  expect(await chipKinds(sb1)).toEqual(['label', 'project', 'claim']);
+  await expect(chip(sb1, 'claim')).toHaveText('claude');
+  await expect(rowOf(page, 'SB-003').locator('.pm-priority-none')).toHaveCount(1);
+});
+
+test('documents: linked tickets and project; plans: tasks done with a ring, and project', async ({ page }) => {
+  await page.goto(`${B}/documents`);
+  const map = rowOf(page, 'SDD-001');
+  expect(await chipKinds(map)).toEqual(['linked', 'project']);
+  await expect(chip(map, 'linked')).toHaveText('2');
+  await expect(chip(map, 'linked').getByRole('img', { name: 'Linked tickets' })).toHaveCount(1);
+  await page.goto(`${B}/plans`);
+  const plan = rowOf(page, 'PLAN-001');
+  expect(await chipKinds(plan)).toEqual(['tasks', 'project']);
+  await expect(chip(plan, 'tasks')).toHaveText('1/2');
+  await expect(chip(plan, 'tasks').locator('svg.pm-chip-ring')).toHaveCount(1);
+  await expect(chip(plan, 'tasks').getByLabel('1 of 2 tasks done')).toHaveCount(1);
+  // A plan has no priority: the empty slot keeps the ids in line.
+  await expect(plan.locator('.pm-priority-none')).toHaveCount(1);
+});
+
+test('Activity: who did what is a chip; needs you shows why, the record chips and an age', async ({ page }) => {
+  await page.goto(`${B}/activity`);
+  const need = page.locator('.pm-needs .list-row', { hasText: 'SB-002' });
+  expect(await chipKinds(need)).toEqual(['reason', 'label', 'project']);
+  await expect(chip(need, 'reason')).toHaveText('Grill session');
+  await expect(chip(need, 'label')).toHaveText('Grill');
+  await expect(need.locator('.list-row-age')).toHaveText(/\S/);
+  const sb1 = page.locator('.pm-activity .list-row', { hasText: 'SB-001' });
+  expect(await chipKinds(sb1)).toEqual(['actor', 'label', 'project']);
+  await expect(chip(sb1, 'actor')).toHaveText('claude');
+  await expect(chip(sb1, 'actor').getByRole('img', { name: 'Commented' })).toHaveCount(1);
+  const sb4 = page.locator('.pm-activity .list-row', { hasText: 'SB-004' });
+  await expect(chip(sb4, 'actor')).toHaveText('Resolved');
+  // A done record has no blocker chip, and the plan its tasks.
+  await expect(chip(page.locator('.pm-activity .list-row', { hasText: 'PLAN-001' }), 'tasks')).toHaveText('1/2');
+});
+
+test('on a narrow list the project chips go first, then labels; rows stay 33px on one line', async ({ page }) => {
+  const long = 'A very long project name that goes on and on past any chip';
+  await page.route('**/api/boards/e2e/sprints', async (route) => {
+    const sprints = await (await route.fetch()).json();
+    await route.fulfill({ json: sprints.map((s: object) => ({ ...s, name: long })) });
+  });
+  await page.goto(`${B}/inbox`);
+  const sb3 = rowOf(page, 'SB-003');
+  // Wide: every chip, and the long name truncates inside its 180px pill.
+  await expect(chip(sb3, 'project')).toBeVisible();
+  expect((await chip(sb3, 'project').boundingBox())!.width).toBeLessThanOrEqual(180);
+  const text = chip(sb3, 'project').locator('.pm-chip-text');
+  expect(await text.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  // 760px of list or less: the project goes.
+  await page.setViewportSize({ width: 960, height: 800 });
+  await expect(chip(sb3, 'project')).toBeHidden();
+  await expect(chip(sb3, 'label')).toBeVisible();
+  await expect(chip(sb3, 'blocked')).toBeVisible();
+  // 560px or less: the label goes too; the blocker stays.
+  await page.setViewportSize({ width: 760, height: 800 });
+  await expect(chip(sb3, 'label')).toBeHidden();
+  await expect(chip(sb3, 'blocked')).toBeVisible();
+  for (const row of await page.locator('.pm-content .list-row').all()) expect((await row.boundingBox())!.height).toBe(33);
+});

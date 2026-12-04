@@ -189,10 +189,15 @@ test('a live claim shows as the live shape on its row', async ({ page }) => {
   await sql(`UPDATE records SET assignee = 'claude', assigned_at = now() ${where}`);
   try {
     await page.goto(`${B}/inbox`);
-    const status = page.locator('.pm-content .list-row', { hasText: 'SB-003' }).locator('.list-row-status svg');
+    const row = page.locator('.pm-content .list-row', { hasText: 'SB-003' });
+    const status = row.locator('.pm-row-idstatus svg.status-shape');
+    // TASK-042: who holds the claim is a chip, while the claim is live.
+    const claim = row.locator('.pm-row-chip[data-chip="claim"]');
     await expect(status).toHaveClass(/status-shape-live/);
     await expect(status).toHaveAttribute('aria-label', 'Claimed by claude');
     await expect(status).toHaveCSS('color', 'rgb(70, 194, 136)');
+    await expect(claim).toHaveText('claude');
+    await expect(claim.getByRole('img', { name: 'Claimed by' })).toHaveClass(/lucide-flag/);
     // The claim in the detail panel: Lucide's flag in the claim chip's colour (yellow 11). The word
     // "claimed" names the chip, so the flag is decorative, and the chip keeps its 18px height.
     await page.goto(`${B}/inbox?open=SB-003`);
@@ -208,6 +213,7 @@ test('a live claim shows as the live shape on its row', async ({ page }) => {
     await sql(`UPDATE records SET assigned_at = now() - interval '5 hours' ${where}`);
     await page.reload();
     await expect(status).toHaveClass(/status-shape-dashed/);
+    await expect(claim).toHaveCount(0);
     // claimTtlHours null: claims never expire, as in 0.x and the server.
     await sql("UPDATE boards SET config = jsonb_set(config, '{claimTtlHours}', 'null') WHERE slug = 'e2e'");
     await page.reload();
