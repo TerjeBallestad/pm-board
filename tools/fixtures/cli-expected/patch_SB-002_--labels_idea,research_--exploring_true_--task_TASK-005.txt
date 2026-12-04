@@ -1,0 +1,5 @@
+$ pm patch SB-002 --labels idea,research --exploring true --task TASK-005
+exit 0
+--- stdout
+updated SB-002: labels idea,research, exploring true, taskId TASK-005
+--- stderr

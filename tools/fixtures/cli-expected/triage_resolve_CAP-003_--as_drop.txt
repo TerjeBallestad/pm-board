@@ -1,0 +1,5 @@
+$ pm triage resolve CAP-003 --as drop
+exit 1
+--- stdout
+--- stderr
+Error 400: {"error":"drop needs a reason"}

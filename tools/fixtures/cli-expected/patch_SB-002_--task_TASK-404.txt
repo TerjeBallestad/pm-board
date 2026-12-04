@@ -1,0 +1,5 @@
+$ pm patch SB-002 --task TASK-404
+exit 1
+--- stdout
+--- stderr
+Error 400: {"error":"TASK-404 is not a task on this board"}

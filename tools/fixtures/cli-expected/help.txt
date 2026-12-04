@@ -6,10 +6,16 @@ Write fixture — pm <cli version>
 Usage: pm <command> [args] [--flags]
        pm help <command>, or pm <command> --help, for its flags and examples
 
+Capture and ask:
+  capture "text"                    Note a finding for triage: a bug, an idea, a loose end
+  ask <id> "question"               Ask Terje a question on a record; it waits in needs you
+  answer <Q-id or id> "text"        Answer a question; it leaves needs you
+
 Read:
   get <id> [--brief]                One record as JSON; the terms it mentions follow
   list [<type>] [filters]           Records as "ID  title", oldest first, the newest 20
   ready [<type>] [--sprint ID]      Work that can start now: not done, not blocked, not claimed
+  needs [--json]                    What waits for Terje: open questions, urgent items, next up
   glossary [<word>] [--json]        Every term on the board: one word, one meaning
 
 Write:
@@ -19,6 +25,9 @@ Write:
   claim <id> --as "label"           Claim a ticket for this session; fails if another holds it
   release <id>                      Release a claim without closing the ticket
   archive <id> [<id> ...]           Move items to the archive
+
+Triage:
+  triage [resolve|apply|expire]     Turn the heap of captures into records (for the triage agent)
 
 Plans and tasks:
   plan <id> [--json]                A plan's overview: one line per task, and the next task

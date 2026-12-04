@@ -1,0 +1,5 @@
+$ pm ask SB-404 "Anyone?"
+exit 1
+--- stdout
+--- stderr
+Error 404: {"error":"SB-404 is not a record on this board"}

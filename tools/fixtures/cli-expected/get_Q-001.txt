@@ -1,0 +1,15 @@
+$ pm get Q-001
+exit 0
+--- stdout (JSON, keys sorted)
+{
+  "answer": "Yes, keep it",
+  "answeredAt": "<new time>",
+  "answeredBy": "user",
+  "author": "user",
+  "createdAt": "<new time>",
+  "id": "Q-001",
+  "on": "SB-001",
+  "onTitle": "Fix the login flow",
+  "text": "Keep the old icon?"
+}
+--- stderr

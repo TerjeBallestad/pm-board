@@ -1,0 +1,5 @@
+$ pm triage resolve CAP-001 --as item --title "Save button stays grey in dark mode" --labels bug,polish --priority normal
+exit 0
+--- stdout
+CAP-001: new item SB-009 "Save button stays grey in dark mode"
+--- stderr

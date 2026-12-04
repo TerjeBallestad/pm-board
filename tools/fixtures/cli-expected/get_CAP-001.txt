@@ -1,0 +1,13 @@
+$ pm get CAP-001
+exit 0
+--- stdout (JSON, keys sorted)
+{
+  "author": "user",
+  "createdAt": "<new time>",
+  "id": "CAP-001",
+  "planId": "PLAN-003",
+  "session": "agent-a",
+  "taskId": "TASK-005",
+  "text": "The save button stays grey in dark mode"
+}
+--- stderr

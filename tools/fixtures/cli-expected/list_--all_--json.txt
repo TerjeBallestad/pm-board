@@ -171,10 +171,20 @@ exit 0
         "createdAt": "<new time>",
         "id": "<new comment id>",
         "text": "Signed"
+      },
+      {
+        "author": "user",
+        "createdAt": "<new time>",
+        "id": "<new comment id>",
+        "text": "Answer to Q-001 (Keep the old icon?): Yes, keep it"
       }
     ],
     "createdAt": "2026-01-01T10:00:00.000Z",
     "id": "SB-001",
+    "nextUp": {
+      "at": "<new time>",
+      "reason": "small and ready"
+    },
     "pillar": "core",
     "priority": null,
     "related": [
@@ -197,13 +207,45 @@ exit 0
     "body": "The session ends after five minutes.",
     "comments": [],
     "createdAt": "2026-01-01T10:00:00.000Z",
+    "exploring": true,
     "id": "SB-002",
+    "labels": [
+      "idea",
+      "research"
+    ],
     "pillar": "",
     "priority": null,
     "related": [],
     "sprintId": null,
     "stage": "exploring",
+    "taskId": "TASK-005",
     "title": "Session timeout too short",
+    "type": "issue",
+    "updatedAt": "<new time>"
+  },
+  {
+    "affectedFiles": [],
+    "aliases": [],
+    "assignedAt": null,
+    "assignee": null,
+    "blockedBy": [],
+    "comments": [
+      {
+        "author": "user",
+        "createdAt": "<new time>",
+        "id": "<new comment id>",
+        "text": "SB-004 broke again on the second run"
+      }
+    ],
+    "createdAt": "2026-01-01T10:00:00.000Z",
+    "doneAt": "<new time>",
+    "id": "SB-004",
+    "pillar": "",
+    "priority": null,
+    "related": [],
+    "sprintId": null,
+    "stage": "done",
+    "title": "Claimed long ago",
     "type": "issue",
     "updatedAt": "<new time>"
   },
@@ -267,6 +309,33 @@ exit 0
     "sprintId": null,
     "stage": "exploring",
     "title": "Shorthand issue",
+    "type": "issue",
+    "updatedAt": "<new time>"
+  },
+  {
+    "affectedFiles": [],
+    "aliases": [],
+    "assignedAt": null,
+    "assignee": null,
+    "blockedBy": [],
+    "body": "The save button stays grey in dark mode",
+    "comments": [],
+    "createdAt": "<new time>",
+    "id": "SB-009",
+    "labels": [
+      "bug",
+      "polish"
+    ],
+    "nextUp": {
+      "at": "<new time>",
+      "reason": "users see it on every save"
+    },
+    "pillar": "",
+    "priority": "normal",
+    "related": [],
+    "sprintId": null,
+    "stage": "inbox",
+    "title": "Save button stays grey in dark mode",
     "type": "issue",
     "updatedAt": "<new time>"
   },

@@ -1,0 +1,5 @@
+$ pm answer SB-001 "Yes, keep it"
+exit 0
+--- stdout
+answered Q-001 on SB-001
+--- stderr

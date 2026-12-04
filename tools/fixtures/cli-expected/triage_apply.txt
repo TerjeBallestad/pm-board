@@ -1,0 +1,9 @@
+$ pm triage apply
+(stdin "{\"resolve\":[{\"id\":\"CAP-003\",\"as\":\"drop\",\"reason\":\"noise\"},{\"id\":\"CAP-004\",\"as\":\"task\",\"on\":\"PLAN-003\",\"title\":\"Clean up\"}],\"nextUp\":[{\"id\":\"CAP-001\",\"reason\":\"users see it on every save\"},{\"id\":\"SB-001\",\"reason\":\"small and ready\"}]}")
+exit 0
+--- stdout
+CAP-003: dropped (noise)
+CAP-004: new task TASK-008 in PLAN-003
+Next up: SB-009, SB-001
+Heap: 0 left.
+--- stderr

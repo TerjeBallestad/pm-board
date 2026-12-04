@@ -1,0 +1,6 @@
+$ pm capture -
+(stdin "PLAN-003 also needs a cleanup step\nafter the second task\n")
+exit 0
+--- stdout
+captured CAP-004
+--- stderr

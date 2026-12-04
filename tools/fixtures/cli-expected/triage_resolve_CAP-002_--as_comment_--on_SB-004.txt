@@ -1,0 +1,5 @@
+$ pm triage resolve CAP-002 --as comment --on SB-004
+exit 0
+--- stdout
+CAP-002: comment on SB-004, brought back from the archive
+--- stderr

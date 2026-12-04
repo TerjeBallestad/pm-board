@@ -1,0 +1,5 @@
+$ pm triage resolve CAP-001 --as drop --reason again
+exit 1
+--- stdout
+--- stderr
+Error 409: {"error":"CAP-001 is already resolved: item SB-009"}

@@ -1,0 +1,5 @@
+$ pm capture noise, ignore me
+exit 0
+--- stdout
+captured CAP-003
+--- stderr

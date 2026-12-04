@@ -1,0 +1,26 @@
+$ pm needs --json
+exit 0
+--- stdout (JSON, keys sorted)
+{
+  "backlog": {
+    "cap": 30,
+    "count": 10,
+    "over": 0
+  },
+  "heap": 0,
+  "nextUp": [
+    {
+      "id": "SB-001",
+      "reason": "small and ready",
+      "title": "Fix the login flow"
+    },
+    {
+      "id": "SB-009",
+      "reason": "users see it on every save",
+      "title": "Save button stays grey in dark mode"
+    }
+  ],
+  "questions": [],
+  "urgent": []
+}
+--- stderr

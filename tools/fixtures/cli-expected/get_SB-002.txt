@@ -1,0 +1,34 @@
+$ pm get SB-002
+exit 0
+--- stdout (JSON, keys sorted)
+{
+  "affectedFiles": [],
+  "aliases": [],
+  "assignedAt": "<new time>",
+  "assignee": "agent-c",
+  "blockedBy": [
+    "SB-001"
+  ],
+  "body": "The session ends after five minutes.",
+  "bodyHash": "735bbbcf7b1c",
+  "comments": [],
+  "createdAt": "2026-01-01T10:00:00.000Z",
+  "exploring": true,
+  "id": "SB-002",
+  "labels": [
+    "idea",
+    "research"
+  ],
+  "pillar": "",
+  "priority": null,
+  "related": [],
+  "sprintId": null,
+  "stage": "exploring",
+  "taskId": "TASK-005",
+  "title": "Session timeout too short",
+  "type": "issue",
+  "updatedAt": "<new time>"
+}
+--- stderr
+
+Glossary: TERM-001 Session

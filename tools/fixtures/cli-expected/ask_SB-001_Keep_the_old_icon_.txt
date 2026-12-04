@@ -1,0 +1,5 @@
+$ pm ask SB-001 "Keep the old icon?"
+exit 0
+--- stdout
+asked Q-001 on SB-001: it waits in needs you. pm get Q-001 shows the answer
+--- stderr

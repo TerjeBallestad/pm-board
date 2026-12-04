@@ -1,0 +1,6 @@
+$ pm triage apply
+(stdin "{ nope")
+exit 2
+--- stdout
+--- stderr
+Invalid JSON: <JSON.parse message>

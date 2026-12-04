@@ -1,0 +1,33 @@
+$ pm triage
+exit 0
+--- stdout
+Triage heap: 4 captures. Backlog 9/30.
+
+CAP-001  today  agent-a  PLAN-003  TASK-005  by user
+  The save button stays grey in dark mode
+
+CAP-002  today  by user
+  SB-004 broke again on the second run
+
+CAP-003  today  by user
+  noise, ignore me
+
+CAP-004  today  by user
+  PLAN-003 also needs a cleanup step
+  after the second task
+
+Open items (9): id, priority, state, labels, title
+  DC-001    -        backlog           Cookie consent rules
+  DC-002    -        backlog           A concern
+  GAP-001   high     backlog           No login metrics
+  GAP-002   -        backlog           From stdin
+  SB-001    -        backlog           Fix the login flow
+  SB-002    -        exploring         Session timeout too short
+  SB-006    high     backlog           CLI issue, renamed
+  SB-007    -        backlog           Blocked one
+  SB-008    low      exploring         Shorthand issue
+
+Archived in the last 60 days (2): a capture that matches one brings it back
+  SB-003    -        Old done work
+  SB-004    -        Claimed long ago
+--- stderr

@@ -1,0 +1,5 @@
+$ pm answer Q-001 Twice
+exit 1
+--- stdout
+--- stderr
+Error 409: {"error":"Q-001 is already answered"}

@@ -72,7 +72,7 @@ for (const dir of [v0Dir, v1Dir].filter(Boolean)) {
 }
 
 const baseEnv = { ...process.env };
-for (const k of ['PM_URL', 'PM_TOKEN', 'CLAUDE_SESSION_ID']) delete baseEnv[k];
+for (const k of ['PM_URL', 'PM_TOKEN', 'CLAUDE_SESSION_ID', 'PM_SESSION', 'PM_PLAN', 'PM_TASK']) delete baseEnv[k];
 const v0Env = v0Dir && { ...baseEnv, PM_STATE_DIR: join(v0Dir, '.state') };
 // XDG_CONFIG_HOME keeps this machine's ~/.config/pm/config.json out of the run.
 const v1Env = { ...baseEnv, PM_URL: v1Board.base, PM_TOKEN: v1Board.token, XDG_CONFIG_HOME: join(v1Dir, '.config') };
@@ -311,6 +311,39 @@ const steps = [
   ['project', 'SPRINT-404'],
   ['prompt', 'plan', 'PLAN-003'],
   ['frobnicate'],
+  // DD-043: capture, triage, questions and the new item fields. 0.x has none of them.
+  { v1Only: true, argv: ['capture', 'The save button stays grey in dark mode', '--as', 'agent-a', '--plan', 'PLAN-003', '--task', 'TASK-005'] },
+  { v1Only: true, argv: ['capture', 'SB-004 broke again on the second run'] },
+  { v1Only: true, argv: ['capture', 'noise,', 'ignore', 'me'] },
+  { v1Only: true, argv: ['capture', '-'], input: 'PLAN-003 also needs a cleanup step\nafter the second task\n' },
+  { v1Only: true, argv: ['capture'] },
+  { v1Only: true, argv: ['get', 'CAP-001'] },
+  { v1Only: true, argv: ['triage'] },
+  { v1Only: true, argv: ['triage', 'resolve', 'CAP-001', '--as', 'item', '--title', 'Save button stays grey in dark mode', '--labels', 'bug,polish', '--priority', 'normal'] },
+  { v1Only: true, argv: ['triage', 'resolve', 'CAP-001', '--as', 'drop', '--reason', 'again'] },
+  { v1Only: true, argv: ['triage', 'resolve', 'CAP-002', '--as', 'comment', '--on', 'SB-004'] },
+  { v1Only: true, argv: ['triage', 'resolve', 'CAP-003', '--as', 'drop'] },
+  {
+    v1Only: true,
+    argv: ['triage', 'apply'],
+    input: JSON.stringify({
+      resolve: [{ id: 'CAP-003', as: 'drop', reason: 'noise' }, { id: 'CAP-004', as: 'task', on: 'PLAN-003', title: 'Clean up' }],
+      nextUp: [{ id: 'CAP-001', reason: 'users see it on every save' }, { id: 'SB-001', reason: 'small and ready' }],
+    }),
+  },
+  { v1Only: true, argv: ['triage', 'apply'], input: '{ nope' },
+  { v1Only: true, argv: ['triage', 'expire', '--dry-run'] },
+  { v1Only: true, argv: ['triage', 'nope'] },
+  { v1Only: true, argv: ['ask', 'SB-001', 'Keep the old icon?'] },
+  { v1Only: true, argv: ['ask', 'SB-404', 'Anyone?'] },
+  { v1Only: true, argv: ['needs'] },
+  { v1Only: true, argv: ['answer', 'SB-001', 'Yes, keep it'] },
+  { v1Only: true, argv: ['answer', 'Q-001', 'Twice'] },
+  { v1Only: true, argv: ['get', 'Q-001'] },
+  { v1Only: true, argv: ['needs', '--json'] },
+  { v1Only: true, argv: ['patch', 'SB-002', '--labels', 'idea,research', '--exploring', 'true', '--task', 'TASK-005'] },
+  { v1Only: true, argv: ['patch', 'SB-002', '--task', 'TASK-404'] },
+  { v1Only: true, argv: ['get', 'SB-002'] },
   // the whole board at the end
   ['list', '--all', '--json'],
   ['list', 'sdd', '--json'],

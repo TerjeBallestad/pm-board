@@ -255,6 +255,17 @@ exit 0
           ],
           "title": "Second",
           "verification": "run it"
+        },
+        {
+          "blockedBy": [],
+          "description": "PLAN-003 also needs a cleanup step\nafter the second task",
+          "id": "TASK-008",
+          "passes": false,
+          "progressNotes": [],
+          "status": "pending",
+          "steps": [],
+          "title": "Clean up",
+          "verification": ""
         }
       ],
       "title": "CLI plan, renamed",

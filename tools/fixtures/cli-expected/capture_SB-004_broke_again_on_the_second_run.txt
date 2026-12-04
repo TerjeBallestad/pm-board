@@ -1,0 +1,5 @@
+$ pm capture "SB-004 broke again on the second run"
+exit 0
+--- stdout
+captured CAP-002
+--- stderr

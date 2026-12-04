@@ -1,0 +1,5 @@
+$ pm triage expire --dry-run
+exit 0
+--- stdout
+would archive 2 untouched for 14 days: DC-001, GAP-001. Backlog 8/30.
+--- stderr

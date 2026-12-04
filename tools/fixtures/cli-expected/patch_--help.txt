@@ -28,6 +28,9 @@ Items (SB, DD, DC, GAP, ...):
   --assignee LABEL      Force-set/override a claim ('' clears). Normal claiming
                         goes through "pm claim <id> --as LABEL" (conflict-checked)
   --aliases a,b         A term's inflections
+  --labels a,b          Set labels (comma-separated; '' clears): bug, idea, polish, ...
+  --exploring true|false  Needs a grill or probe session before it can join a plan
+  --task TASK-NNN       Link to the plan task that works on it ('' clears)
 
 Designs (SDD):
   --title T             Rename
@@ -53,6 +56,7 @@ Flags:
 
 Examples:
   pm patch SB-042 --stage done
+  pm patch SB-042 --exploring true --labels idea,research
   pm patch SB-042 --prepend-body @block.md
   pm patch SB-042 --body @new.md --base 3f2a9c1b04de
   pm patch SB-042 --blockedBy SB-040,SB-041

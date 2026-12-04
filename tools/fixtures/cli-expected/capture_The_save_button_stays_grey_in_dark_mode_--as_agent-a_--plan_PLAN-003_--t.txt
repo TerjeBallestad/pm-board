@@ -1,0 +1,5 @@
+$ pm capture "The save button stays grey in dark mode" --as agent-a --plan PLAN-003 --task TASK-005
+exit 0
+--- stdout
+captured CAP-001
+--- stderr

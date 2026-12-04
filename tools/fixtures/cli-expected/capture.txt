@@ -1,0 +1,5 @@
+$ pm capture
+exit 2
+--- stdout
+--- stderr
+Usage: pm capture "text"
