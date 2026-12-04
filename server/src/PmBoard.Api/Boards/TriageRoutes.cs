@@ -128,9 +128,15 @@ public static class TriageRoutes
         // `on` may name a capture resolved before (in this run or earlier): the record it became.
         if (Js.Truthy(e["on"]) && Js.Text(e["on"])!.ToUpper() is var onKey && onKey.StartsWith("CAP-", StringComparison.Ordinal))
         {
-            var to = became.TryGetValue(onKey, out var k) ? k
-                : await w.Db.Captures.Where(x => x.BoardId == w.Board.Id && x.Key == onKey).Select(x => x.TargetKey).SingleOrDefaultAsync();
-            if (to is null) return (null, new(400, $"{onKey} became no record yet: resolve it first, earlier in the run"));
+            var earlier = became.TryGetValue(onKey, out var k) ? null
+                : await w.Db.Captures.AsNoTracking().SingleOrDefaultAsync(x => x.BoardId == w.Board.Id && x.Key == onKey);
+            var to = k ?? earlier?.TargetKey;
+            if (to is null)
+            {
+                return (null, new(400, earlier?.Outcome == CaptureOutcome.Drop
+                    ? $"{onKey} was dropped: it became no record"
+                    : $"{onKey} became no record yet: resolve it first, earlier in the run"));
+            }
             e = e.DeepClone().AsObject();
             e["on"] = to;
         }
@@ -391,8 +397,8 @@ public static class TriageRoutes
 
     /// <summary>
     /// Archives the backlog items nobody touched for 14 days (DD-043, opinion 7): {dryRun, days}.
-    /// Items in an open plan task, exploring items, items that wait for Terje, decisions and terms
-    /// stay. Answers what it archived (or would) and the backlog count after it.
+    /// Items in an open plan task, exploring items, items that wait for Terje, items in next up,
+    /// decisions and terms stay. Answers what it archived (or would) and the backlog count after it.
     /// </summary>
     private static async Task<IResult> Expire(Write w)
     {
@@ -408,7 +414,17 @@ public static class TriageRoutes
         var facts = await BoardFacts.Load(w.Db, w.Board);
         var live = await ReadRoutes.Live(w.Db, w.Board, RecordKind.Item).ToListAsync();
         var expiring = live.Where(r => facts.Expires(r, w.Now, days)).OrderBy(r => r.Key, StringComparer.Ordinal).ToList();
-        if (dryRun == false) await ItemWrites.ArchiveKeys(w, expiring.Select(r => r.Key));
+        if (dryRun == false)
+        {
+            // Lock each one and look again: a comment or patch since the read above touched it.
+            var still = new List<Record>();
+            foreach (var r in expiring)
+            {
+                if (await w.Lock(RecordKind.Item, r.Key) is { } locked && facts.Expires(locked, w.Now, days)) still.Add(locked);
+            }
+            expiring = still;
+            await ItemWrites.ArchiveKeys(w, expiring.Select(r => r.Key));
+        }
         var keys = expiring.Select(r => r.Key).ToHashSet();
         return Write.Json(
             new JsonObject

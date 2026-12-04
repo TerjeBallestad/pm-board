@@ -116,13 +116,18 @@ public sealed partial class BoardFacts
 
     public bool IsPermanent(Record item) => item.Type is not null && Permanent.Contains(item.Type);
 
+    /// <summary>Picked for next up by triage (fields.nextUp).</summary>
+    public static bool InNextUp(Record item) =>
+        item.Fields.RootElement.TryGetProperty("nextUp", out var n) && n.ValueKind == JsonValueKind.Object;
+
     /// <summary>
     /// Goes to the archive when the expiry runs: in the backlog, not exploring, waiting for nobody,
-    /// and untouched (updatedAt, or createdAt where it has none) for more than <paramref name="days"/>.
-    /// An item with no time at all stays: nothing says how old it is.
+    /// not in next up, and untouched (updatedAt, or createdAt where it has none) for more than
+    /// <paramref name="days"/>. Triage's pick is a touch: picking an item does not change updatedAt,
+    /// so next up is spared here. An item with no time at all stays: nothing says how old it is.
     /// </summary>
     public bool Expires(Record item, DateTimeOffset now, double days) =>
-        InBacklog(item) && !Exploring(item) && !NeedsYou(item)
+        InBacklog(item) && !Exploring(item) && !NeedsYou(item) && !InNextUp(item)
         && (item.UpdatedAt ?? item.CreatedAt) is { } touched && now - touched > TimeSpan.FromDays(days);
 
     /// <summary>The derived fields a read adds with ?derived=true: state, plan, exploring, needsYou, questions.</summary>
@@ -151,7 +156,10 @@ public sealed partial class BoardFacts
         return string.Join("\n", t.Title, Part("description"), Part("steps"), Part("verification"));
     }
 
-    /// <summary>Whole keys only: "SB-123" names SB-123, not SB-12.</summary>
-    [GeneratedRegex(@"\b[A-Z]+-\d+\b")]
+    /// <summary>
+    /// Whole keys only: "SB-123" names SB-123, not SB-12. ECMAScript, so \b and \d match as in the
+    /// client's activePlanOf: ASCII word characters and digits only.
+    /// </summary>
+    [GeneratedRegex(@"\b[A-Z]+-\d+\b", RegexOptions.ECMAScript)]
     private static partial Regex KeyPattern();
 }

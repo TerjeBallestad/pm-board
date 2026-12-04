@@ -187,6 +187,10 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         await Post($"/api/boards/{slug}/captures", new { text = "x" });
         var early = await Post($"/api/boards/{slug}/captures/CAP-004/resolve", new { @as = "comment", on = "CAP-009" });
         Assert.Contains("became no record yet", (string)early.Body!["error"]!);
+        await Post($"/api/boards/{slug}/captures", new { text = "y" });
+        await Post($"/api/boards/{slug}/captures/CAP-005/resolve", new { @as = "drop", reason = "noise" });
+        var dropped = await Post($"/api/boards/{slug}/captures/CAP-004/resolve", new { @as = "comment", on = "CAP-005" });
+        Assert.Contains("CAP-005 was dropped", (string)dropped.Body!["error"]!);
     }
 
     [Theory]
@@ -386,7 +390,8 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
             { "id": "SB-015", "type": "issue", "title": "Old, asked about", "stage": "inbox", "updatedAt": "{{old}}" },
             { "id": "SB-016", "type": "issue", "title": "Old, done", "stage": "done", "updatedAt": "{{old}}" },
             { "id": "TERM-001", "type": "term", "title": "Old term", "stage": "inbox", "updatedAt": "{{old}}" },
-            { "id": "DC-001", "type": "concern", "title": "Old concern", "stage": "inbox", "createdAt": "{{old}}" }
+            { "id": "DC-001", "type": "concern", "title": "Old concern", "stage": "inbox", "createdAt": "{{old}}" },
+            { "id": "SB-017", "type": "issue", "title": "Old, picked for next up", "stage": "inbox", "updatedAt": "{{old}}" }
             """
         );
         await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-001/tasks/TASK-001", new { description = "Fixes SB-002 and SB-013." });
@@ -398,6 +403,9 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
             var sb012 = db.Records.Single(r => r.BoardId == board.Id && r.Key == "SB-012");
             sb012.Fields = System.Text.Json.JsonDocument.Parse("""{"taskId":"TASK-001"}""");
             var sb015 = db.Records.Single(r => r.BoardId == board.Id && r.Key == "SB-015");
+            // Next up through triage, which leaves updatedAt as it was: triage's pick spares it.
+            var sb017 = db.Records.Single(r => r.BoardId == board.Id && r.Key == "SB-017");
+            sb017.Fields = System.Text.Json.JsonDocument.Parse("""{"nextUp":{"reason":"r","at":"2026-01-01T00:00:00.000Z"}}""");
             db.Questions.Add(new Question { Id = Guid.NewGuid(), BoardId = board.Id, Key = "Q-001", RecordId = sb015.Id, Text = "?", CreatedAt = DateTimeOffset.UtcNow });
             await db.SaveChangesAsync();
         }
@@ -409,11 +417,11 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
 
         var run = (await Post($"/api/boards/{slug}/items/expire")).Body!;
         Assert.Equal(2, (int)run["archived"]!);
-        // Left in the backlog: SB-001, SB-003, SB-011, SB-014 (exploring), SB-015 (asked about).
-        Assert.Equal(5, (int)run["backlog"]!["count"]!);
+        // Left in the backlog: SB-001, SB-003, SB-011, SB-014 (exploring), SB-015 (asked about), SB-017 (next up).
+        Assert.Equal(6, (int)run["backlog"]!["count"]!);
         Assert.Equal(HttpStatusCode.NotFound, (await Get($"/api/boards/{slug}/items/SB-010")).Status);
         var live = Ids((await Get($"/api/boards/{slug}/items")).Body);
-        foreach (var kept in new[] { "SB-011", "SB-012", "SB-013", "SB-014", "SB-015", "SB-016", "TERM-001", "DD-001" }) Assert.Contains(kept, live);
+        foreach (var kept in new[] { "SB-011", "SB-012", "SB-013", "SB-014", "SB-015", "SB-016", "SB-017", "TERM-001", "DD-001" }) Assert.Contains(kept, live);
         Assert.Equal(0, (int)(await Post($"/api/boards/{slug}/items/expire")).Body!["archived"]!);
         Assert.Equal(HttpStatusCode.BadRequest, (await Post($"/api/boards/{slug}/items/expire", new { days = 0 })).Status);
     }

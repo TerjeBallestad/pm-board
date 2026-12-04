@@ -206,21 +206,27 @@ the facts; triage holds the rules (cli/triage/TRIAGE.md).
   list of lowercase words), `exploring: true`, `taskId` (the key of a plan task, DD-012's rule
   for references) and `nextUp: {reason, at}`. An item without them reads as in 0.x: an empty list,
   false and null are not stored. So the 0.x read shapes, the export and the import keep working
-  with no change.
+  with no change for records.
 - **States are derived, never stored** (`Boards/States.cs`). An item is `archived` (archived_at),
   `done` (stage done), `active` (linked to an open task of an open plan) or `backlog`. Active
   reads `taskId` first. For data from before the link it also takes an open task whose title,
-  description, steps or verification names the item's key, or an open plan in `related`, as the
-  dashboard's `activePlanOf` does. A plan is open unless its stage is done or closed; a task, unless
-  its status is done. Exploring is the flag, or the exploring stage of older data. An item needs
+  description, steps or verification names the item's key, or an open plan in `related`. The
+  dashboard's `activePlanOf` (client/src/model.ts) answers the same way, `taskId` first. A plan
+  is open unless its stage is done or closed; a task, unless its status is done. Exploring is the flag, or the exploring stage of older data. An item needs
   you while a question on it is open, or while it is urgent (priority urgent or critical) and open.
   Reads add these fields only when asked (`?derived=true`).
 - **The backlog** counts items in the backlog state, of a type that expires: decisions and terms
   (types with `sweep: false`) are never backlog work. The cap is 30. The server reports the count
   and how far over it is; triage keeps it.
 - **The expiry archives** the backlog items that nobody touched (updatedAt, else createdAt) for
-  more than 14 days. Exploring items, items that need you and items with no time stay. It runs on
-  request (`POST items/expire`), not on a schedule.
+  more than 14 days. A comment, a patch or a claim touches an item. Exploring items, items that
+  need you, items in next up (triage's pick does not change updatedAt) and items with no time
+  stay. Concerns and gaps expire as issues do: only types with `sweep: false` are exempt. The
+  expiry locks each item and checks it again before it archives it. It runs on request
+  (`POST items/expire`), not on a schedule.
+- **The export leaves out captures and open questions.** A 0.x board folder has no place for
+  them, so pm-data (DD-022) holds neither the heap nor a question until it is answered: the answer
+  is a comment on its record, and the export has that.
 
 ## From 0.x
 
