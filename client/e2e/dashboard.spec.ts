@@ -197,7 +197,9 @@ test('a live claim shows as the live shape on its row', async ({ page }) => {
     await expect(status).toHaveAttribute('aria-label', 'Claimed by claude');
     await expect(status).toHaveCSS('color', 'rgb(70, 194, 136)');
     await expect(claim).toHaveText('claude');
-    await expect(claim.getByRole('img', { name: 'Claimed by' })).toHaveClass(/lucide-flag/);
+    // The status shape names the claim, so the chip's flag is decorative: the row says it once.
+    await expect(claim.locator('svg.lucide-flag')).toHaveAttribute('aria-hidden', 'true');
+    await expect(row.getByRole('img', { name: /Claimed by/ })).toHaveCount(1);
     // The claim in the detail panel: Lucide's flag in the claim chip's colour (yellow 11). The word
     // "claimed" names the chip, so the flag is decorative, and the chip keeps its 18px height.
     await page.goto(`${B}/inbox?open=SB-003`);

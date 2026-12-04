@@ -273,7 +273,9 @@ export function decisionGroups(decisions: Item[]) {
   return groups;
 }
 
-const planLinks = new WeakMap<Plan[], Map<string, string>>();
+/** Per plans array: each key an open task names, to its plan; and the open plans. Built once, so a
+ *  list of hundreds of issues does not scan every task's text for every row. */
+const planLinks = new WeakMap<Plan[], { links: Map<string, string>; open: Set<string> }>();
 
 /**
  * The open plan an issue is linked to (DD-043's "active"), or null. The board has no field that
@@ -282,20 +284,22 @@ const planLinks = new WeakMap<Plan[], Map<string, string>>();
  * issue whose `related` names an open plan.
  */
 export function activePlanOf(b: Board, item: Item): string | null {
-  let links = planLinks.get(b.plans);
-  if (!links) {
-    links = new Map();
+  let cache = planLinks.get(b.plans);
+  if (!cache) {
+    const links = new Map<string, string>();
     for (const p of b.plans) {
       if (p.stage === 'done' || p.stage === 'closed') continue;
       for (const t of p.tasks || []) {
         if (t.status === 'done') continue;
         const text = [t.title, t.description, Array.isArray(t.steps) ? t.steps.join('\n') : t.steps, t.verification].join('\n');
+        // Whole keys only: "SB-123" names SB-123, not SB-12.
         for (const m of text.matchAll(/\b[A-Z]+-\d+\b/g)) if (!links.has(m[0])) links.set(m[0], p.id);
       }
     }
-    planLinks.set(b.plans, links);
+    const open = new Set(b.plans.filter((p) => p.stage !== 'done' && p.stage !== 'closed').map((p) => p.id));
+    planLinks.set(b.plans, (cache = { links, open }));
   }
-  const open = new Set(b.plans.filter((p) => p.stage !== 'done' && p.stage !== 'closed').map((p) => p.id));
+  const { links, open } = cache;
   return links.get(item.id) ?? (item.related || []).find((r) => open.has(r)) ?? null;
 }
 
@@ -310,7 +314,7 @@ export type IssueGroup = (typeof ISSUE_GROUPS)[number];
  */
 export function issueGroup(b: Board, item: Item): IssueGroup {
   const p = (item.priority || '').toLowerCase();
-  if (p === 'critical' || p === 'urgent') return 'urgent';
+  if (p === 'critical' || p === 'urgent') return 'urgent'; // priorityLevel's urgent (RowParts)
   if (activePlanOf(b, item)) return 'active';
   const kind = ticketKind(item);
   if (item.stage === 'exploring' || kind === 'grill' || kind === 'probe') return 'exploring';

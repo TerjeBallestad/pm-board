@@ -50,30 +50,43 @@ const PRIORITY_LABEL: Record<PriorityLevel, string> = { urgent: 'Urgent', high: 
  * Linear marks no priority in grey, so a row with little data still reads as a whole row. Drawn shapes, as Bob's status shapes are (DD-042 keeps filled set icons out; this
  * is not a set icon).
  */
-export function PriorityIcon({ priority }: { priority: string | null | undefined }) {
+export function PriorityIcon({ priority, decorative }: { priority: string | null | undefined; decorative?: boolean }) {
   const level = priorityLevel(priority);
   if (!level) {
-    return (
-      <svg className="pm-priority pm-priority-none shrink-0" data-priority="none" width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+    // A stray word ("polish") draws as no priority, but keeps its name on hover and for a screen
+    // reader, as SB-041's hover did: the row loses no data.
+    const word = (priority || '').trim();
+    const none = (
+      <svg className="pm-priority pm-priority-none shrink-0" data-priority="none" width="14" height="14" viewBox="0 0 14 14" {...(word && !decorative ? { role: 'img', 'aria-label': `${sentence(word)} priority` } : { 'aria-hidden': true })}>
         {[0, 1, 2].map((i) => (
           <rect key={i} x={1.5 + i * 4} y={9 - i * 3} width="3" height={4 + i * 3} rx="1" fill="var(--bg-fill-hover)" />
         ))}
       </svg>
     );
+    return word && !decorative ? (
+      <Tooltip label={`${sentence(word)} priority`} delay="rail">
+        <span className="pm-priority-slot inline-flex shrink-0">{none}</span>
+      </Tooltip>
+    ) : (
+      none
+    );
   }
   const label = PRIORITY_LABEL[level];
+  // A group header's mark repeats the group's name ("Urgent"), so it is hidden from a screen reader.
+  const a11y = decorative ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label };
   const svg =
     level === 'urgent' ? (
-      <svg className="pm-priority text-danger-soft" data-priority="urgent" width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={label}>
+      <svg className="pm-priority text-danger-soft" data-priority="urgent" width="14" height="14" viewBox="0 0 14 14" {...a11y}>
         <path fillRule="evenodd" fill="currentColor" d="M3 1h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2Zm3.1 2.5h1.8l-.25 4.75h-1.3Zm.9 5.6a.95.95 0 1 0 0 1.9.95.95 0 0 0 0-1.9Z" />
       </svg>
     ) : (
-      <svg className="pm-priority text-muted" data-priority={level} width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={label}>
+      <svg className="pm-priority text-muted" data-priority={level} width="14" height="14" viewBox="0 0 14 14" {...a11y}>
         {[0, 1, 2].map((i) => (
           <rect key={i} x={1.5 + i * 4} y={9 - i * 3} width="3" height={4 + i * 3} rx="1" fill={i < BARS[level] ? 'currentColor' : 'var(--bg-fill-hover)'} data-on={i < BARS[level] || undefined} />
         ))}
       </svg>
     );
+  if (decorative) return svg;
   // The row is the control, so the name shows on hover only; a screen reader reads the label.
   return (
     <Tooltip label={label} delay="rail">
@@ -85,13 +98,15 @@ export function PriorityIcon({ priority }: { priority: string | null | undefined
 // ---------- Labels ----------
 
 const PREFIX = /^\s*\[([^\]\n]{1,24})\]\s*/;
+const WORD = /[\p{L}\p{N}]/u;
 
 /** DD-043: a title prefix is a label. "[bug] Flaky login" is the label "bug" and the title
  *  "Flaky login". A gap is the label "gap". */
 export function rowLabel(item: { title?: string; name?: string; type?: string }): { label: string | null; title: string } {
   const raw = item.title || item.name || '(untitled)';
   const m = PREFIX.exec(raw);
-  if (m) return { label: m[1].trim().toLowerCase(), title: raw.slice(m[0].length) };
+  // "[ ] item" holds no word, and "[bug]" alone has no title after it: neither is a label.
+  if (m && WORD.test(m[1]) && raw.slice(m[0].length)) return { label: m[1].trim().toLowerCase(), title: raw.slice(m[0].length) };
   return { label: item.type === 'gap' || item.type === 'concern' ? item.type : null, title: raw };
 }
 
@@ -119,14 +134,15 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   return (
     <svg className="pm-chip-ring shrink-0" width="12" height="12" viewBox="0 0 12 12" aria-hidden>
       <circle cx="6" cy="6" r={r} fill="none" stroke="var(--bg-fill-hover)" strokeWidth="1.5" />
-      <circle cx="6" cy="6" r={r} fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray={`${c * f} ${c}`} transform="rotate(-90 6 6)" strokeLinecap="round" />
+      {/* No arc at 0 done: a round cap on a dash of length 0 draws a dot. */}
+      {f > 0 && <circle className="pm-chip-ring-arc" cx="6" cy="6" r={r} fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray={`${c * f} ${c}`} transform="rotate(-90 6 6)" strokeLinecap="round" />}
     </svg>
   );
 }
 
 export const labelChip = (label: string | null) =>
   label ? (
-    <RowChip key="label" kind="label" rank={2} dot={label in KIND_COLOR ? KIND_COLOR[label as keyof typeof KIND_COLOR] : 'var(--text-muted)'}>
+    <RowChip key="label" kind="label" rank={2} dot={Object.hasOwn(KIND_COLOR, label) ? KIND_COLOR[label as keyof typeof KIND_COLOR] : 'var(--text-muted)'}>
       {sentence(label)}
     </RowChip>
   ) : null;
@@ -166,7 +182,8 @@ const blockerChip = (blockers: string[]) =>
 
 const claimChip = (b: Board, item: Item) =>
   item.stage !== 'done' && item.stage !== 'closed' && isClaimLive(item, b.config.claimTtlHours) ? (
-    <RowChip key="claim" kind="claim" rank={1} tone="claim" icon={Flag} iconLabel="Claimed by">
+    // The status shape after the id names the claim ("Claimed by claude"), so the flag is decorative.
+    <RowChip key="claim" kind="claim" rank={1} tone="claim" icon={Flag}>
       {item.assignee}
     </RowChip>
   ) : null;
@@ -175,7 +192,8 @@ const tasksChip = (p: Plan) => {
   const { done, total } = taskProgress(p);
   return total ? (
     <RowChip key="tasks" kind="tasks" rank={2} mark={<ProgressRing done={done} total={total} />}>
-      <span className="font-mono" aria-label={`${done} of ${total} tasks done`}>{`${done}/${total}`}</span>
+      <span className="font-mono" aria-hidden>{`${done}/${total}`}</span>
+      <span className="sr-only">{`${done} of ${total} tasks done`}</span>
     </RowChip>
   ) : null;
 };
@@ -209,7 +227,8 @@ export function GroupHeader({ name, count, mark, open = true, onToggle, classNam
 
 /** Activity: who did what, as the icon of what and the name of who. "board resolved" is the check alone. */
 export const actorChip = (ev: ActivityEvent) => (
-  <RowChip key="actor" kind="actor" rank={1} icon={VERB_ICON[ev.verb] ?? MessageSquare} iconLabel={VERB_LABEL[ev.verb] ?? ev.verb}>
+  // A resolved event's chip says "Resolved" in its text, so its check needs no name.
+  <RowChip key="actor" kind="actor" rank={1} icon={VERB_ICON[ev.verb] ?? MessageSquare} iconLabel={ev.verb === 'resolved' ? undefined : (VERB_LABEL[ev.verb] ?? ev.verb)}>
     {ev.verb === 'resolved' ? 'Resolved' : ev.author}
   </RowChip>
 );
@@ -221,10 +240,18 @@ export const reasonChip = (reason: string) => (
   </RowChip>
 );
 
+// One index per items array, not one per row: a large board has hundreds of rows (TASK-042 review).
+const indexes = new WeakMap<Item[], Map<string, Item>>();
+function itemIndex(items: Item[]) {
+  let index = indexes.get(items);
+  if (!index) indexes.set(items, (index = byId(items)));
+  return index;
+}
+
 type Rec = { kind: 'item'; e: Item } | { kind: 'design'; e: Design } | { kind: 'plan'; e: Plan };
 
 export function findRecord(b: Board, id: string): Rec | null {
-  const item = b.items.find((i) => i.id === id);
+  const item = itemIndex(b.items).get(id);
   if (item) return { kind: 'item', e: item };
   const plan = b.plans.find((p) => p.id === id);
   if (plan) return { kind: 'plan', e: plan };
@@ -239,7 +266,7 @@ export function recordChips(b: Board, rec: Rec | null): ReactNode[] {
   if (!rec) return [];
   if (rec.kind === 'item') {
     const t = rec.e;
-    const blockers = t.stage === 'done' || t.stage === 'closed' ? [] : unresolvedBlockers(t, byId(b.items));
+    const blockers = t.stage === 'done' || t.stage === 'closed' ? [] : unresolvedBlockers(t, itemIndex(b.items));
     return [labelChip(rowLabel(t).label), blockerChip(blockers), planChip(b, t), projectChip(b, t.sprintId), commentsChip((t.comments || []).length), claimChip(b, t)].filter(Boolean);
   }
   if (rec.kind === 'plan') return [tasksChip(rec.e), projectChip(b, rec.e.sprintId)].filter(Boolean);

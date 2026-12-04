@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 // TASK-042 (DD-043): glanceable list rows, as Linear's. A row shows its priority mark, its id, its
 // status shape and its title, then a chip for each piece of data it has (label, tasks, blocker,
 // linked tickets, project, claim, who did what), then its age. A row with no data has no chips.
-// The chips stay on one line: on a narrow list the lower ones go, and the row keeps its 33px.
+// The chips stay on one line: on a narrow list the lower ones go, and the row keeps its 44px.
 //
 // ## Verified red-green: 2026-12-04 (TASK-042). Seven breaks at once failed seven tests, each at
 //   its own line: high priority as two bars (inbox), urgent in the grey (urgent), a claim chip for
@@ -15,6 +15,11 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 //   failed the groups test and the plain-fixture test, each at its headers line. Oldest first
 //   inside a group failed both at their order line. A fold that does not fold failed the groups
 //   test at aria-expanded. No plan link from a task's text failed it at its headers line.
+// ## Verified red-green: 2026-12-04 (review). Four breaks at once failed four tests at their own
+//   lines: a plan link by substring (edge data, headers), the urgent header's mark named (groups,
+//   button name), "Resolved" named twice (Activity), the ring's arc drawn at 0 (empty ring). Then
+//   one at a time in edge data: raw blockedBy (blocked line), a stray priority left unnamed
+//   (aria-label line), `in` for the kind colour (dot line), any [..] as a label ("[ ]" line).
 
 const B = '/e2e';
 const groups = (page: Page) => page.locator('.pm-content .pm-group');
@@ -26,6 +31,8 @@ const ORANGE = 'rgb(240, 136, 62)';
 
 const rowOf = (page: Page, id: string) => page.locator('.pm-content .list-row', { has: page.locator('.pm-row-key', { hasText: new RegExp(`^${id}$`) }) });
 const chip = (row: Locator, kind: string) => row.locator(`.pm-row-chip[data-chip="${kind}"]`);
+/** What a tasks chip shows ("1/2"); a screen reader reads the words instead. */
+const shown = (c: Locator) => c.locator('.pm-chip-text > [aria-hidden]');
 /** The kinds of chip on the row, in order. */
 async function chipKinds(row: Locator) {
   // evaluateAll does not wait: wait for the row, which renders with its chips.
@@ -103,9 +110,9 @@ test('documents: linked tickets and project; plans: tasks done with a ring, and 
   await page.goto(`${B}/plans`);
   const plan = rowOf(page, 'PLAN-001');
   expect(await chipKinds(plan)).toEqual(['tasks', 'project']);
-  await expect(chip(plan, 'tasks')).toHaveText('1/2');
+  await expect(shown(chip(plan, 'tasks'))).toHaveText('1/2');
   await expect(chip(plan, 'tasks').locator('svg.pm-chip-ring')).toHaveCount(1);
-  await expect(chip(plan, 'tasks').getByLabel('1 of 2 tasks done')).toHaveCount(1);
+  await expect(chip(plan, 'tasks').locator('.sr-only')).toHaveText('1 of 2 tasks done');
   // A plan has no priority: the empty slot keeps the ids in line.
   await expect(plan.locator('.pm-priority-none')).toHaveCount(1);
 });
@@ -123,8 +130,10 @@ test('Activity: who did what is a chip; needs you shows why, the record chips an
   await expect(chip(sb1, 'actor').getByRole('img', { name: 'Commented' })).toHaveCount(1);
   const sb4 = page.locator('.pm-activity .list-row', { hasText: 'SB-004' });
   await expect(chip(sb4, 'actor')).toHaveText('Resolved');
+  // The word names it; the check is not a second "Resolved" for a screen reader.
+  await expect(chip(sb4, 'actor').getByRole('img')).toHaveCount(0);
   // A done record has no blocker chip, and the plan its tasks.
-  await expect(chip(page.locator('.pm-activity .list-row', { hasText: 'PLAN-001' }), 'tasks')).toHaveText('1/2');
+  await expect(shown(chip(page.locator('.pm-activity .list-row', { hasText: 'PLAN-001' }), 'tasks'))).toHaveText('1/2');
 });
 
 test('the project map cards and the kanban show the priority mark', async ({ page }) => {
@@ -137,7 +146,7 @@ test('the project map cards and the kanban show the priority mark', async ({ pag
   await expect(page.locator('.pm-card', { hasText: 'Blocked work' }).locator('.pm-priority, .pm-priority-none')).toHaveCount(0);
 });
 
-test('on a narrow list the project chips go first, then labels; rows stay 33px on one line', async ({ page }) => {
+test('on a narrow list the project chips go first, then labels; rows stay 44px on one line', async ({ page }) => {
   const long = 'A very long project name that goes on and on past any chip';
   await page.route('**/api/boards/e2e/sprints', async (route) => {
     const sprints = await (await route.fetch()).json();
@@ -188,6 +197,16 @@ test("the inbox groups by DD-043's states, as Linear does: a band with a count, 
   expect((await band.boundingBox())!.height).toBe(36);
   await expect(band).toHaveCSS('background-color', 'rgb(32, 33, 35)');
   await expect(band.locator('.pm-group-count')).toHaveCSS('color', MUTED);
+  // A header is a button named once: its mark does not repeat the name ("Urgent Urgent 1").
+  for (const [name, n] of [['Urgent', 1], ['Active', 1], ['Exploring', 1], ['Backlog', 2]] as const) {
+    await expect(page.getByRole('button', { name: `${name} ${n}`, exact: true })).toHaveAttribute('aria-expanded', 'true');
+  }
+  // The keyboard folds it too.
+  await page.getByRole('button', { name: 'Exploring 1', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(groupRows(page, 'Exploring')).toHaveCount(0);
+  await page.keyboard.press('Space');
+  await expect(groupRows(page, 'Exploring')).toHaveCount(1);
   // The header folds its group, and says so.
   await page.locator('.pm-group[data-group="Backlog"]').click();
   await expect(page.locator('.pm-group[data-group="Backlog"]')).toHaveAttribute('aria-expanded', 'false');
@@ -201,4 +220,52 @@ test('with the plain fixture the inbox shows only its groups that have rows', as
   await page.goto(`${B}/inbox`);
   await expect(groups(page)).toHaveText(['Backlog2']);
   expect(await ids(groupRows(page, 'Backlog'))).toEqual(['SB-003', 'SB-001']);
+});
+
+test('edge data: whole keys link plans, done blockers do not block, a stray priority keeps its name', async ({ page }) => {
+  // SB-12 and SB-123: an open task names SB-123 only. A key inside a longer key is not a link.
+  // SB-003 waits on SB-002 (done) and SB-050 and SB-051 (open): the chip names the first open one, +1.
+  const item = (id: string, title: string, extra: object = {}) => ({ id, type: 'issue', stage: 'inbox', title, blockedBy: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', ...extra });
+  await withItems(page, { 'SB-002': { stage: 'done' }, 'SB-003': { blockedBy: ['SB-002', 'SB-050', 'SB-051'] }, 'SB-001': { priority: 'polish', title: '[constructor] Odd prefix' } }, [
+    item('SB-12', 'Short key'),
+    item('SB-123', 'Long key'),
+    item('SB-050', '[ ] Not a label'),
+    item('SB-051', '[bug]'),
+  ]);
+  await page.route('**/api/boards/e2e/plans', async (route) => {
+    const plans = await (await route.fetch()).json();
+    await route.fulfill({ json: plans.map((p: { tasks: { status: string; title: string }[] }) => ({ ...p, tasks: p.tasks.map((t) => (t.status === 'done' ? t : { ...t, title: `${t.title}, for SB-123` })) })) });
+  });
+  await page.goto(`${B}/inbox`);
+  await expect(groups(page)).toHaveText(['Active1', 'Backlog5']);
+  expect(await ids(groupRows(page, 'Active'))).toEqual(['SB-123']);
+  expect(await ids(groupRows(page, 'Backlog'))).toContain('SB-12');
+  await expect(chip(rowOf(page, 'SB-12'), 'plan')).toHaveCount(0);
+  // Done blockers drop out; the open ones show as the first and a count.
+  await expect(chip(rowOf(page, 'SB-003'), 'blocked')).toHaveText('SB-050 +1');
+  // A stray priority word draws as no priority, and names itself to a screen reader.
+  await expect(rowOf(page, 'SB-001').locator('.pm-priority-none')).toHaveAttribute('aria-label', 'Polish priority');
+  await expect(rowOf(page, 'SB-12').locator('.pm-priority-none')).toHaveAttribute('aria-hidden', 'true');
+  // A prefix that is an Object key is a grey label, not a broken dot.
+  await expect(chip(rowOf(page, 'SB-001'), 'label').locator('.pm-chip-dot')).toHaveCSS('background-color', MUTED);
+  // "[ ]" holds no word, and "[bug]" alone leaves no title: neither is a label.
+  await expect(rowOf(page, 'SB-050').locator('.list-row-title')).toHaveText('[ ] Not a label');
+  await expect(rowOf(page, 'SB-051').locator('.list-row-title')).toHaveText('[bug]');
+  await expect(chip(rowOf(page, 'SB-050'), 'label')).toHaveCount(0);
+  await expect(chip(rowOf(page, 'SB-051'), 'label')).toHaveCount(0);
+  // Ids of different lengths: the status shapes still line up.
+  const xs = await Promise.all(['SB-12', 'SB-123', 'SB-003'].map(async (id) => (await rowOf(page, id).locator('.pm-row-idstatus svg.status-shape').boundingBox())!.x));
+  expect(new Set(xs.map(Math.round)).size).toBe(1);
+});
+
+test('a plan with no task done draws an empty ring, not a dot', async ({ page }) => {
+  await page.route('**/api/boards/e2e/plans', async (route) => {
+    const plans = await (await route.fetch()).json();
+    await route.fulfill({ json: plans.map((p: { tasks: object[] }) => ({ ...p, tasks: p.tasks.map((t) => ({ ...t, status: 'pending' })) })) });
+  });
+  await page.goto(`${B}/plans`);
+  const tasks = chip(rowOf(page, 'PLAN-001'), 'tasks');
+  await expect(shown(tasks)).toHaveText('0/2');
+  await expect(tasks.locator('svg.pm-chip-ring circle')).toHaveCount(1);
+  await expect(tasks.locator('.pm-chip-ring-arc')).toHaveCount(0);
 });

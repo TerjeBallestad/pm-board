@@ -206,7 +206,7 @@ export function TicketsView({ projectId }: { projectId?: string }) {
 
 const GROUP_NAME: Record<IssueGroup, string> = { urgent: 'Urgent', active: 'Active', exploring: 'Exploring', backlog: 'Backlog' };
 const GROUP_MARK: Record<IssueGroup, React.ReactNode> = {
-  urgent: <PriorityIcon priority="urgent" />,
+  urgent: <PriorityIcon priority="urgent" decorative />,
   active: groupMark('ring', 0.5),
   exploring: groupMark('ring', 0),
   backlog: groupMark('dashed'),
