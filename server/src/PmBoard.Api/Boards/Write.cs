@@ -135,10 +135,11 @@ public sealed class Write(BoardDb db, Board board, BoardConfig cfg, JsonObject b
         return c;
     }
 
-    /// <summary>Deletes a record with its comments (0.x deleted the file).</summary>
+    /// <summary>Deletes a record with its comments and questions (0.x deleted the file).</summary>
     public async Task Delete(Record r)
     {
         await Db.Comments.Where(c => c.RecordId == r.Id).ExecuteDeleteAsync();
+        await Db.Questions.Where(q => q.RecordId == r.Id).ExecuteDeleteAsync();
         Db.Records.Remove(r);
     }
 

@@ -132,6 +132,94 @@ namespace PmBoard.Api.Data.Migrations
                     b.ToTable("board_aliases", (string)null);
                 });
 
+            modelBuilder.Entity("PmBoard.Api.Data.Capture", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Author")
+                        .HasColumnType("text")
+                        .HasColumnName("author");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("board_id");
+
+                    b.Property<string>("Branch")
+                        .HasColumnType("text")
+                        .HasColumnName("branch");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<string>("Outcome")
+                        .HasColumnType("text")
+                        .HasColumnName("outcome");
+
+                    b.Property<string>("PlanKey")
+                        .HasColumnType("text")
+                        .HasColumnName("plan_key");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Repo")
+                        .HasColumnType("text")
+                        .HasColumnName("repo");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<string>("ResolvedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("resolved_by");
+
+                    b.Property<string>("Session")
+                        .HasColumnType("text")
+                        .HasColumnName("session");
+
+                    b.Property<string>("TargetKey")
+                        .HasColumnType("text")
+                        .HasColumnName("target_key");
+
+                    b.Property<string>("TaskKey")
+                        .HasColumnType("text")
+                        .HasColumnName("task_key");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("text");
+
+                    b.HasKey("Id")
+                        .HasName("pk_captures");
+
+                    b.HasIndex("BoardId")
+                        .HasDatabaseName("ix_captures_board_id")
+                        .HasFilter("resolved_at IS NULL");
+
+                    b.HasIndex("BoardId", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_captures_board_id_key");
+
+                    b.ToTable("captures", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_captures_outcome", "outcome IS NULL OR outcome IN ('item', 'comment', 'task', 'drop')");
+
+                            t.HasCheckConstraint("ck_captures_resolved", "(resolved_at IS NULL) = (outcome IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("PmBoard.Api.Data.Comment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -208,6 +296,71 @@ namespace PmBoard.Api.Data.Migrations
                     b.ToTable("id_counters", null, t =>
                         {
                             t.HasCheckConstraint("ck_id_counters_next_number_positive", "next_number > 0");
+                        });
+                });
+
+            modelBuilder.Entity("PmBoard.Api.Data.Question", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Answer")
+                        .HasColumnType("text")
+                        .HasColumnName("answer");
+
+                    b.Property<DateTimeOffset?>("AnsweredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("answered_at");
+
+                    b.Property<string>("AnsweredBy")
+                        .HasColumnType("text")
+                        .HasColumnName("answered_by");
+
+                    b.Property<string>("Author")
+                        .HasColumnType("text")
+                        .HasColumnName("author");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("board_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("key");
+
+                    b.Property<Guid>("RecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("record_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("text");
+
+                    b.HasKey("Id")
+                        .HasName("pk_questions");
+
+                    b.HasIndex("BoardId")
+                        .HasDatabaseName("ix_questions_board_id")
+                        .HasFilter("answered_at IS NULL");
+
+                    b.HasIndex("RecordId")
+                        .HasDatabaseName("ix_questions_record_id");
+
+                    b.HasIndex("BoardId", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_questions_board_id_key");
+
+                    b.ToTable("questions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_questions_answered", "(answered_at IS NULL) = (answer IS NULL)");
                         });
                 });
 
@@ -435,6 +588,16 @@ namespace PmBoard.Api.Data.Migrations
                         .HasConstraintName("fk_board_aliases_boards_board_id");
                 });
 
+            modelBuilder.Entity("PmBoard.Api.Data.Capture", b =>
+                {
+                    b.HasOne("PmBoard.Api.Data.Board", null)
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_captures_boards_board_id");
+                });
+
             modelBuilder.Entity("PmBoard.Api.Data.Comment", b =>
                 {
                     b.HasOne("PmBoard.Api.Data.Record", null)
@@ -453,6 +616,23 @@ namespace PmBoard.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_id_counters_boards_board_id");
+                });
+
+            modelBuilder.Entity("PmBoard.Api.Data.Question", b =>
+                {
+                    b.HasOne("PmBoard.Api.Data.Board", null)
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_questions_boards_board_id");
+
+                    b.HasOne("PmBoard.Api.Data.Record", null)
+                        .WithMany()
+                        .HasForeignKey("RecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_questions_records_record_id");
                 });
 
             modelBuilder.Entity("PmBoard.Api.Data.Record", b =>

@@ -13,6 +13,8 @@ public class BoardDb(DbContextOptions<BoardDb> options) : DbContext(options)
     public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Token> Tokens => Set<Token>();
+    public DbSet<Capture> Captures => Set<Capture>();
+    public DbSet<Question> Questions => Set<Question>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -74,6 +76,30 @@ public class BoardDb(DbContextOptions<BoardDb> options) : DbContext(options)
             e.HasIndex(a => a.Name);
             e.HasOne<Board>().WithMany().HasForeignKey(a => a.BoardId).OnDelete(DeleteBehavior.Restrict);
             e.Property(a => a.CreatedAt).HasDefaultValueSql("now()");
+        });
+
+        b.Entity<Capture>(e =>
+        {
+            e.HasIndex(c => new { c.BoardId, c.Key }).IsUnique();
+            // The heap: the open captures of a board.
+            e.HasIndex(c => c.BoardId).HasFilter("resolved_at IS NULL");
+            e.HasOne<Board>().WithMany().HasForeignKey(c => c.BoardId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_captures_outcome", "outcome IS NULL OR outcome IN ('item', 'comment', 'task', 'drop')");
+                // A resolved capture says what it became; an open one says nothing.
+                t.HasCheckConstraint("ck_captures_resolved", "(resolved_at IS NULL) = (outcome IS NULL)");
+            });
+        });
+
+        b.Entity<Question>(e =>
+        {
+            e.HasIndex(q => new { q.BoardId, q.Key }).IsUnique();
+            e.HasIndex(q => q.RecordId);
+            e.HasIndex(q => q.BoardId).HasFilter("answered_at IS NULL");
+            e.HasOne<Board>().WithMany().HasForeignKey(q => q.BoardId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Record>().WithMany().HasForeignKey(q => q.RecordId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("ck_questions_answered", "(answered_at IS NULL) = (answer IS NULL)"));
         });
 
         b.Entity<User>(e =>
