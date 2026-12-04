@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Card, ListRow, SectionLabel, StatusDot, Tooltip } from '@terjeballestad/bob';
+import { Card, ListRow, StatusDot, Tooltip } from '@terjeballestad/bob';
 import { api, type Design, type Item, type Plan } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import { Markdown } from '../components/Markdown';
 import { itemKind } from '../components/kinds';
 import { recordStatus, stageStatus, StatusMark } from '../components/status';
 import { TicketCard } from '../components/TicketCard';
-import { actorChip, chipsMeta, findRecord, idWithStatus, reasonChip, recordChips, rowPriority, rowTitle } from '../components/RowParts';
+import { actorChip, chipsMeta, findRecord, GroupHeader, idWithStatus, PriorityIcon, reasonChip, recordChips, rowPriority, rowTitle } from '../components/RowParts';
 import { signpostHint } from '@shared/glossary.js';
 import {
   byId,
@@ -15,6 +15,9 @@ import {
   decisionGroups,
   displayTitle,
   isTicket,
+  issueGroup,
+  ISSUE_GROUPS,
+  type IssueGroup,
   matchesSearch,
   nonFrontierTypes,
   taskProgress,
@@ -29,8 +32,21 @@ import { shortTime } from '../time';
 // measure, to drop the lower ones on a narrow list (app.css).
 const list = 'pm-rows flex flex-col';
 const groupLabel = 'mt-5.5 mb-2 text-label text-muted';
-/** A grey square before a section label: a view dot, grey by DD-039. */
-const sectionDot = <StatusDot state="solid" color="var(--text-muted)" size={7} square />;
+/**
+ * A group of rows under Linear's header band (Terje, 4 Dec): its mark, name and count. The header
+ * folds the group. An empty group does not show, unless `empty` says what to show instead.
+ */
+function Group({ name, count, mark, empty, className, children }: { name: string; count: number; mark?: React.ReactNode; empty?: React.ReactNode; className?: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(true);
+  if (!count && !empty) return null;
+  return (
+    <section className={cx('pm-group-section', className)}>
+      <GroupHeader name={name} count={count} mark={mark} open={open} onToggle={() => setOpen(!open)} />
+      {open && (count ? children : empty)}
+    </section>
+  );
+}
+const groupMark = (shape: 'ring' | 'dashed' | 'done', progress?: number) => <StatusDot shape={shape} progress={progress} className="pm-group-mark" />;
 
 /** The id slot's width: the list's longest id, so the status shapes after the ids line up. */
 const idWidth = (ids: string[]) => ({ '--pm-id-ch': `${Math.max(6, ...ids.map((i) => i.length))}ch` }) as React.CSSProperties;
@@ -188,6 +204,14 @@ export function TicketsView({ projectId }: { projectId?: string }) {
   );
 }
 
+const GROUP_NAME: Record<IssueGroup, string> = { urgent: 'Urgent', active: 'Active', exploring: 'Exploring', backlog: 'Backlog' };
+const GROUP_MARK: Record<IssueGroup, React.ReactNode> = {
+  urgent: <PriorityIcon priority="urgent" />,
+  active: groupMark('ring', 0.5),
+  exploring: groupMark('ring', 0),
+  backlog: groupMark('dashed'),
+};
+
 export function InboxView() {
   const { board, search, kinds, open, openId } = useBoardCtx();
   const items = board.items
@@ -196,10 +220,17 @@ export function InboxView() {
     .filter((i) => kinds.size === 0 || kinds.has(ticketKind(i) ?? ''))
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   if (!items.length) return <Empty>Inbox zero.</Empty>;
+  // Terje, 4 Dec: DD-043's groups, as Linear's, newest first inside each. Empty groups go.
+  const groups = new Map<IssueGroup, Item[]>(ISSUE_GROUPS.map((g) => [g, []]));
+  for (const t of items) groups.get(issueGroup(board, t))!.push(t);
   return (
     <div className={list} style={idWidth(items.map((t) => t.id))}>
-      {items.map((t) => (
-        <RecordRow key={t.id} id={t.id} age={shortTime(t.createdAt)} selected={openId === t.id} onClick={() => open(t.id)} />
+      {ISSUE_GROUPS.map((g) => (
+        <Group key={g} name={GROUP_NAME[g]} count={groups.get(g)!.length} mark={GROUP_MARK[g]}>
+          {groups.get(g)!.map((t) => (
+            <RecordRow key={t.id} id={t.id} age={shortTime(t.createdAt)} selected={openId === t.id} onClick={() => open(t.id)} />
+          ))}
+        </Group>
       ))}
     </div>
   );
@@ -214,19 +245,12 @@ export function DocumentsView() {
   const done = designs.filter((d) => d.stage === 'done');
   return (
     <div className={list} style={idWidth(designs.map((d) => d.id))}>
-      <SectionLabel dot={sectionDot} action={<span className={monoDim}>{active.length}</span>}>
-        Maps &amp; designs
-      </SectionLabel>
-      {designs.length === 0 && <div className={emptyInline}>No design documents.</div>}
-      {active.map(row)}
-      {done.length > 0 && (
-        <>
-          <SectionLabel dot={sectionDot} action={<span className={monoDim}>{done.length}</span>} className="mt-4.5">
-            Done
-          </SectionLabel>
-          {done.map(row)}
-        </>
-      )}
+      <Group name="Maps & designs" count={active.length} mark={groupMark('ring', 1 / 3)} empty={<div className={emptyInline}>{designs.length ? 'Nothing open.' : 'No design documents.'}</div>}>
+        {active.map(row)}
+      </Group>
+      <Group name="Done" count={done.length} mark={groupMark('done')}>
+        {done.map(row)}
+      </Group>
     </div>
   );
 }
@@ -241,18 +265,12 @@ export function PlansView() {
   const done = plans.filter((p) => p.stage === 'done');
   return (
     <div className={list} style={idWidth(plans.map((p) => p.id))}>
-      <SectionLabel dot={sectionDot} action={<span className={monoDim}>{active.length}</span>}>
-        In flight
-      </SectionLabel>
-      {active.length ? sorted(active).map(row) : <div className={emptyInline}>Nothing executing.</div>}
-      {done.length > 0 && (
-        <>
-          <SectionLabel dot={sectionDot} action={<span className={monoDim}>{done.length}</span>} className="mt-4.5">
-            Done
-          </SectionLabel>
-          {sorted(done).map(row)}
-        </>
-      )}
+      <Group name="In flight" count={active.length} mark={groupMark('ring', 0.5)} empty={<div className={emptyInline}>Nothing executing.</div>}>
+        {sorted(active).map(row)}
+      </Group>
+      <Group name="Done" count={done.length} mark={groupMark('done')}>
+        {sorted(done).map(row)}
+      </Group>
     </div>
   );
 }
@@ -431,19 +449,15 @@ export function ActivityView() {
   return (
     <div className={list} style={idWidth([...needs.map((n) => n.refId), ...rows.map((r) => r.ev.refId)])}>
       {needs.length > 0 && (
-        <>
-          <SectionLabel dot={<StatusDot state="solid" color="var(--text-orange)" size={7} square />} action={<span className={monoDim}>{needs.length}</span>}>
-            Needs you
-          </SectionLabel>
-          <div className="pm-needs mb-4.5 flex flex-col">
+        <Group name="Needs you" count={needs.length} mark={<StatusDot state="solid" color="var(--text-orange)" size={7} square />}>
+          <div className="pm-needs flex flex-col">
             {needs.map((n) => (
               <RecordRow key={n.refId} id={n.refId} chips={[reasonChip(n.label.replace(/ on$/, ''))]} age={shortTime(touched(n.refId))} selected={openId === n.refId} onClick={() => open(n.refId)} />
             ))}
           </div>
-        </>
+        </Group>
       )}
-      <SectionLabel action={<span className={monoDim}>{rows.length}</span>}>Activity</SectionLabel>
-      {rows.length === 0 && <div className={emptyInline}>No activity yet.</div>}
+      <Group name="Activity" count={rows.length} empty={<div className={emptyInline}>No activity yet.</div>}>
       <div className="pm-activity flex flex-col">
         {rows.map(({ ev, more }) => {
           // DD-041: one row per view is selected; a record open from Needs you is selected there.
@@ -461,6 +475,7 @@ export function ActivityView() {
           );
         })}
       </div>
+      </Group>
     </div>
   );
 }

@@ -118,3 +118,22 @@
 .pm-rows { container-type: inline-size; }
 @container (max-width: 760px) { .pm-row-chip[data-rank='3'] { display: none; } }
 @container (max-width: 560px) { .pm-row-chip[data-rank='2'] { display: none; } }
+
+/* Terje, 4 Dec (round 2 of TASK-042): list rows are Linear's 44px. The 33px of DD-039 no longer
+   binds them; it holds for the hand-built decision rows. The title keeps Linear's 13px at 500
+   (Bob's ListRow title), and ids stay in mono. */
+.pm-rows .list-row { min-height: 44px; }
+/* Linear's group header: a raised 36px band, radius 6px, the fold chevron on hover only. The band
+   sits on the panel; its fill is the panel's hover step. BOB GAP: SectionLabel has no band. */
+.pm-group {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 12px 0 4px;
+  border: 0; border-radius: var(--radius); background: var(--bg-panel-hover); text-align: left; cursor: pointer;
+}
+.pm-group:hover { background: var(--bg-card-hover); }
+.pm-group-fold { width: 14px; opacity: 0; transition: transform var(--dur-fast) var(--ease); }
+.pm-group:hover .pm-group-fold, .pm-group:focus-visible .pm-group-fold, .pm-group-folded { opacity: 1; }
+.pm-group-folded { transform: rotate(-90deg); }
+.pm-group-mark, .pm-group .pm-priority { flex-shrink: 0; }
+.pm-group-section { display: flex; flex-direction: column; gap: 0; }
+.pm-group-section > .pm-group { margin-bottom: 2px; }
+.pm-group-section + .pm-group-section { margin-top: 12px; }

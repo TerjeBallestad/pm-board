@@ -11,8 +11,15 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 //   tasks chip (documents and plans), no 760px container rule (narrow), and the id slot with no
 //   min-width (layout's ids in line, at its new shapes check). Alone, an empty chip row on a row
 //   with no data failed the inbox test.
+// ## Verified red-green: 2026-12-04 (round 2, groups). Critical not urgent, and empty groups shown,
+//   failed the groups test and the plain-fixture test, each at its headers line. Oldest first
+//   inside a group failed both at their order line. A fold that does not fold failed the groups
+//   test at aria-expanded. No plan link from a task's text failed it at its headers line.
 
 const B = '/e2e';
+const groups = (page: Page) => page.locator('.pm-content .pm-group');
+const groupRows = (page: Page, name: string) => page.locator('.pm-group-section', { has: page.locator(`.pm-group[data-group="${name}"]`) }).locator('.list-row');
+const ids = (rows: Locator) => rows.locator('.pm-row-key').allTextContents();
 const MUTED = 'rgb(144, 145, 147)';
 const DANGER_SOFT = 'rgb(212, 127, 130)'; // red 11: urgent keeps its colour (DD-039)
 const ORANGE = 'rgb(240, 136, 62)';
@@ -46,12 +53,14 @@ test('inbox: the priority mark, the label, blocker and project chips, and none o
   await expect(prio.locator('rect[data-on]')).toHaveCount(3);
   await expect(prio).toHaveCSS('color', MUTED);
   await expect(sb1.locator('.list-row-title')).toHaveText('Wire the frontier');
-  expect(await chipKinds(sb1)).toEqual(['label', 'project']);
+  expect(await chipKinds(sb1)).toEqual(['label', 'project', 'comments']);
   await expect(chip(sb1, 'label')).toHaveText('Task');
+  await expect(chip(sb1, 'comments')).toHaveText('1');
+  await expect(chip(sb1, 'comments').getByRole('img', { name: 'Comments' })).toHaveCount(1);
   await expect(chip(sb1, 'label').locator('.pm-chip-dot')).toHaveCSS('background-color', 'rgb(96, 187, 131)'); // KIND_COLOR.task
   await expect(chip(sb1, 'project')).toHaveText('Widget project');
   await expect(chip(sb1, 'project').locator('svg.lucide-box')).toHaveCount(1);
-  // SB-003: no priority (an empty 14px slot), blocked by SB-002 in orange.
+  // SB-003: no priority (three bars in the fill grey, as Linear's grey mark), blocked by SB-002.
   const sb3 = rowOf(page, 'SB-003');
   await expect(sb3.locator('.pm-priority-none')).toHaveCount(1);
   expect((await sb3.locator('.pm-priority-none').boundingBox())!.width).toBe(14);
@@ -65,7 +74,8 @@ test('inbox: the priority mark, the label, blocker and project chips, and none o
   const bare = rowOf(page, 'SB-050');
   await expect(bare.locator('.list-row-meta')).toHaveCount(0);
   await expect(bare.locator('.pm-row-chip')).toHaveCount(0);
-  await expect(bare.locator('.pm-priority-none')).toHaveCount(1);
+  // A row with no data is still a whole row: its no-priority mark, id, status, title and age.
+  await expect(bare.locator('.pm-priority-none rect')).toHaveCount(3);
   const [rb, ab] = [(await bare.boundingBox())!, (await bare.locator('.list-row-age').boundingBox())!];
   expect(Math.round(rb.x + rb.width - (ab.x + ab.width))).toBe(12);
 });
@@ -79,7 +89,7 @@ test('urgent is a filled mark in its colour; a live claim is a chip; an unknown 
   await expect(prio).toHaveAttribute('data-priority', 'urgent');
   await expect(prio).toHaveAttribute('aria-label', 'Urgent');
   await expect(prio).toHaveCSS('color', DANGER_SOFT);
-  expect(await chipKinds(sb1)).toEqual(['label', 'project', 'claim']);
+  expect(await chipKinds(sb1)).toEqual(['label', 'project', 'comments', 'claim']);
   await expect(chip(sb1, 'claim')).toHaveText('claude');
   await expect(rowOf(page, 'SB-003').locator('.pm-priority-none')).toHaveCount(1);
 });
@@ -108,7 +118,7 @@ test('Activity: who did what is a chip; needs you shows why, the record chips an
   await expect(chip(need, 'label')).toHaveText('Grill');
   await expect(need.locator('.list-row-age')).toHaveText(/\S/);
   const sb1 = page.locator('.pm-activity .list-row', { hasText: 'SB-001' });
-  expect(await chipKinds(sb1)).toEqual(['actor', 'label', 'project']);
+  expect(await chipKinds(sb1)).toEqual(['actor', 'label', 'project', 'comments']);
   await expect(chip(sb1, 'actor')).toHaveText('claude');
   await expect(chip(sb1, 'actor').getByRole('img', { name: 'Commented' })).toHaveCount(1);
   const sb4 = page.locator('.pm-activity .list-row', { hasText: 'SB-004' });
@@ -149,5 +159,46 @@ test('on a narrow list the project chips go first, then labels; rows stay 33px o
   await page.setViewportSize({ width: 760, height: 800 });
   await expect(chip(sb3, 'label')).toBeHidden();
   await expect(chip(sb3, 'blocked')).toBeVisible();
-  for (const row of await page.locator('.pm-content .list-row').all()) expect((await row.boundingBox())!.height).toBe(33);
+  for (const row of await page.locator('.pm-content .list-row').all()) expect((await row.boundingBox())!.height).toBe(44);
+});
+
+test("the inbox groups by DD-043's states, as Linear does: a band with a count, empty groups gone, newest first", async ({ page }) => {
+  // Urgent: SB-001 at critical. Active: SB-003, named by PLAN-001's open task. Exploring: SB-051's
+  // [probe] prefix. Backlog: SB-050 and SB-052, with SB-052 the newer.
+  const item = (id: string, title: string, createdAt: string) => ({ id, type: 'issue', stage: 'inbox', title, blockedBy: [], createdAt, updatedAt: createdAt });
+  await withItems(page, { 'SB-001': { priority: 'critical' } }, [
+    item('SB-050', 'An older bare issue', '2026-01-01T00:00:00.000Z'),
+    item('SB-051', '[probe] Does it feel right', '2026-01-02T00:00:00.000Z'),
+    item('SB-052', 'A newer bare issue', '2026-02-01T00:00:00.000Z'),
+  ]);
+  await page.route('**/api/boards/e2e/plans', async (route) => {
+    const plans = await (await route.fetch()).json();
+    await route.fulfill({ json: plans.map((p: { tasks: { status: string; title: string }[] }) => ({ ...p, tasks: p.tasks.map((t) => (t.status === 'done' ? t : { ...t, title: `${t.title}, for SB-003` })) })) });
+  });
+  await page.goto(`${B}/inbox`);
+  await expect(groups(page)).toHaveText(['Urgent1', 'Active1', 'Exploring1', 'Backlog2']);
+  expect(await ids(groupRows(page, 'Urgent'))).toEqual(['SB-001']);
+  expect(await ids(groupRows(page, 'Active'))).toEqual(['SB-003']);
+  expect(await ids(groupRows(page, 'Exploring'))).toEqual(['SB-051']);
+  expect(await ids(groupRows(page, 'Backlog'))).toEqual(['SB-052', 'SB-050']);
+  // The active row names its plan.
+  await expect(chip(groupRows(page, 'Active').first(), 'plan')).toHaveText('PLAN-001');
+  // The band: 36px, the panel's hover fill, a grey count.
+  const band = page.locator('.pm-group[data-group="Urgent"]');
+  expect((await band.boundingBox())!.height).toBe(36);
+  await expect(band).toHaveCSS('background-color', 'rgb(32, 33, 35)');
+  await expect(band.locator('.pm-group-count')).toHaveCSS('color', MUTED);
+  // The header folds its group, and says so.
+  await page.locator('.pm-group[data-group="Backlog"]').click();
+  await expect(page.locator('.pm-group[data-group="Backlog"]')).toHaveAttribute('aria-expanded', 'false');
+  await expect(groupRows(page, 'Backlog')).toHaveCount(0);
+  await page.locator('.pm-group[data-group="Backlog"]').click();
+  await expect(groupRows(page, 'Backlog')).toHaveCount(2);
+});
+
+test('with the plain fixture the inbox shows only its groups that have rows', async ({ page }) => {
+  // SB-001 and SB-003: no critical priority, no open task names them, no grill or probe prefix.
+  await page.goto(`${B}/inbox`);
+  await expect(groups(page)).toHaveText(['Backlog2']);
+  expect(await ids(groupRows(page, 'Backlog'))).toEqual(['SB-003', 'SB-001']);
 });

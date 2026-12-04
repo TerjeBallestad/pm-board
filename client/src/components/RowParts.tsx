@@ -10,10 +10,10 @@
 // its status shapes: an SVG in currentColor.
 import type { ReactNode } from 'react';
 import { Chip, Icon, Tooltip, type ChipTone, type IconComponent } from '@terjeballestad/bob';
-import { Ban, Box, Check, Flag, Link2, ListChecks, MessageSquare } from 'lucide-react';
+import { Ban, Box, Check, ChevronDown, Flag, Link2, ListChecks, MessageSquare } from 'lucide-react';
 import type { Design, Item, Plan } from '../api';
 import { cx } from '../classes';
-import { byId, taskProgress, unresolvedBlockers, type ActivityEvent, type Board } from '../model';
+import { activePlanOf, byId, taskProgress, unresolvedBlockers, type ActivityEvent, type Board } from '../model';
 import { KIND_COLOR, sentence } from './kinds';
 import { isClaimLive, StatusMark, recordStatus } from './status';
 
@@ -46,13 +46,21 @@ const PRIORITY_LABEL: Record<PriorityLevel, string> = { urgent: 'Urgent', high: 
 /**
  * Linear's priority mark, 14px. Urgent: a filled square with a cut-out "!", in the danger colour
  * (DD-039: urgent keeps its colour). High, medium, low: 3, 2 or 1 of three bars in the meta grey;
- * the bars not reached are the fill grey. No priority: an empty slot of the same width, so the ids
- * stay in line. Drawn shapes, as Bob's status shapes are (DD-042 keeps filled set icons out; this
+ * the bars not reached are the fill grey. No priority: the three bars, all in the fill grey, as
+ * Linear marks no priority in grey, so a row with little data still reads as a whole row. Drawn shapes, as Bob's status shapes are (DD-042 keeps filled set icons out; this
  * is not a set icon).
  */
 export function PriorityIcon({ priority }: { priority: string | null | undefined }) {
   const level = priorityLevel(priority);
-  if (!level) return <span className="pm-priority pm-priority-none inline-block size-3.5 shrink-0" data-priority="none" aria-hidden />;
+  if (!level) {
+    return (
+      <svg className="pm-priority pm-priority-none shrink-0" data-priority="none" width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+        {[0, 1, 2].map((i) => (
+          <rect key={i} x={1.5 + i * 4} y={9 - i * 3} width="3" height={4 + i * 3} rx="1" fill="var(--bg-fill-hover)" />
+        ))}
+      </svg>
+    );
+  }
   const label = PRIORITY_LABEL[level];
   const svg =
     level === 'urgent' ? (
@@ -132,6 +140,22 @@ const projectChip = (b: Board, sprintId?: string | null) => {
   ) : null;
 };
 
+const planChip = (b: Board, item: Item) => {
+  const plan = item.stage === 'done' || item.stage === 'closed' ? null : activePlanOf(b, item);
+  return plan ? (
+    <RowChip key="plan" kind="plan" rank={2} icon={ListChecks} iconLabel="In plan" mono>
+      {plan}
+    </RowChip>
+  ) : null;
+};
+
+const commentsChip = (n: number) =>
+  n ? (
+    <RowChip key="comments" kind="comments" rank={3} icon={MessageSquare} iconLabel="Comments">
+      {n}
+    </RowChip>
+  ) : null;
+
 const blockerChip = (blockers: string[]) =>
   blockers.length ? (
     <RowChip key="blocked" kind="blocked" rank={1} tone="orange" icon={Ban} iconLabel="Blocked by" mono>
@@ -168,6 +192,21 @@ const linkedChip = (d: Design) => {
 const VERB_ICON: Record<string, IconComponent> = { 'commented on': MessageSquare, progressed: ListChecks, resolved: Check };
 const VERB_LABEL: Record<string, string> = { 'commented on': 'Commented', progressed: 'Progressed', resolved: 'Resolved' };
 
+/** Linear's group header: a raised band, its mark, its name, a grey count. A button that folds the
+ *  group. BOB GAP: Bob's SectionLabel is a plain label with no band and no fold. */
+export function GroupHeader({ name, count, mark, open = true, onToggle, className }: { name: string; count: number; mark?: ReactNode; open?: boolean; onToggle?: () => void; className?: string }) {
+  return (
+    <button type="button" className={cx('pm-group', className)} aria-expanded={open} onClick={onToggle} data-group={name}>
+      <span className={cx('pm-group-fold inline-flex text-muted', !open && 'pm-group-folded')}>
+        <Icon icon={ChevronDown} />
+      </span>
+      {mark}
+      <span className="pm-group-name text-item text-primary">{name}</span>
+      <span className="pm-group-count text-body text-muted">{count}</span>
+    </button>
+  );
+}
+
 /** Activity: who did what, as the icon of what and the name of who. "board resolved" is the check alone. */
 export const actorChip = (ev: ActivityEvent) => (
   <RowChip key="actor" kind="actor" rank={1} icon={VERB_ICON[ev.verb] ?? MessageSquare} iconLabel={VERB_LABEL[ev.verb] ?? ev.verb}>
@@ -201,7 +240,7 @@ export function recordChips(b: Board, rec: Rec | null): ReactNode[] {
   if (rec.kind === 'item') {
     const t = rec.e;
     const blockers = t.stage === 'done' || t.stage === 'closed' ? [] : unresolvedBlockers(t, byId(b.items));
-    return [labelChip(rowLabel(t).label), blockerChip(blockers), projectChip(b, t.sprintId), claimChip(b, t)].filter(Boolean);
+    return [labelChip(rowLabel(t).label), blockerChip(blockers), planChip(b, t), projectChip(b, t.sprintId), commentsChip((t.comments || []).length), claimChip(b, t)].filter(Boolean);
   }
   if (rec.kind === 'plan') return [tasksChip(rec.e), projectChip(b, rec.e.sprintId)].filter(Boolean);
   return [linkedChip(rec.e), projectChip(b, rec.e.sprintId)].filter(Boolean);

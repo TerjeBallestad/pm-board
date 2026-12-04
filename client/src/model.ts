@@ -272,3 +272,47 @@ export function decisionGroups(decisions: Item[]) {
   groups.older = [...older];
   return groups;
 }
+
+const planLinks = new WeakMap<Plan[], Map<string, string>>();
+
+/**
+ * The open plan an issue is linked to (DD-043's "active"), or null. The board has no field that
+ * links an issue to a plan task yet, so a link is what the data has today: an open task (not done)
+ * of an open plan whose title, description, steps or verification names the issue's key, or an
+ * issue whose `related` names an open plan.
+ */
+export function activePlanOf(b: Board, item: Item): string | null {
+  let links = planLinks.get(b.plans);
+  if (!links) {
+    links = new Map();
+    for (const p of b.plans) {
+      if (p.stage === 'done' || p.stage === 'closed') continue;
+      for (const t of p.tasks || []) {
+        if (t.status === 'done') continue;
+        const text = [t.title, t.description, Array.isArray(t.steps) ? t.steps.join('\n') : t.steps, t.verification].join('\n');
+        for (const m of text.matchAll(/\b[A-Z]+-\d+\b/g)) if (!links.has(m[0])) links.set(m[0], p.id);
+      }
+    }
+    planLinks.set(b.plans, links);
+  }
+  const open = new Set(b.plans.filter((p) => p.stage !== 'done' && p.stage !== 'closed').map((p) => p.id));
+  return links.get(item.id) ?? (item.related || []).find((r) => open.has(r)) ?? null;
+}
+
+/** DD-043's groups for an issue list, in order. The first that holds wins. */
+export const ISSUE_GROUPS = ['urgent', 'active', 'exploring', 'backlog'] as const;
+export type IssueGroup = (typeof ISSUE_GROUPS)[number];
+
+/**
+ * Urgent: critical (or urgent) priority. Active: linked to an open plan task (activePlanOf).
+ * Exploring: the exploring stage, or a [grill] or [probe] title prefix, the sessions an item needs
+ * before it can join a plan. Backlog: the rest.
+ */
+export function issueGroup(b: Board, item: Item): IssueGroup {
+  const p = (item.priority || '').toLowerCase();
+  if (p === 'critical' || p === 'urgent') return 'urgent';
+  if (activePlanOf(b, item)) return 'active';
+  const kind = ticketKind(item);
+  if (item.stage === 'exploring' || kind === 'grill' || kind === 'probe') return 'exploring';
+  return 'backlog';
+}
