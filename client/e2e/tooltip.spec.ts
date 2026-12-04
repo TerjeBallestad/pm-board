@@ -2,21 +2,48 @@ import { expect, test, type Page } from '@playwright/test';
 import { expectTooltip, tooltip } from './tooltips';
 
 // SB-038: Bob 2.3's Tooltip in place of native title text. A control with a key shows its label
-// and one chip per key; the sidebar waits Bob's rail delay (1s), the top bar and the panel the
-// toolbar delay (370ms); keyboard focus shows it at once; and no element in the main views keeps a
+// and one chip per key; the sidebar's rows and the list rows wait Bob's rail delay (1s), Search,
+// the top bar and the panel the toolbar delay (370ms); keyboard focus shows it at once; and no element in the main views keeps a
 // native title, except the glossary terms that the 0.x markdown renderer writes as HTML.
 //
-// ## Verified red-green: 2026-12-04 — each break failed its test, at its own line. See the SB-038
-//   comment on the board for the list.
+// ## Verified red-green: 2026-12-04. Each break failed its test, at its own line. See the SB-038
+//   comments on the board for the list.
+// ## Verified red-green: 2026-12-04 (review). Search on the rail delay, Search at 0ms, the Activity
+//   row's button with no aria-describedby, "+ N more" with no click, the live mark with no tab stop,
+//   and no z-index rule: each failed its test.
 
 const B = '/e2e';
+// Bob's delays, less 10ms for the page clock's rounding: still far from 0, and from each other.
+const TOOLBAR = 360;
+const RAIL = 990;
 
-/** Rests the pointer on the element and checks the tooltip is still shut `early` ms in. */
-async function rest(page: Page, selector: ReturnType<Page['locator']>, early: number) {
+/**
+ * Rests the pointer on the element and returns the ms, in the page, from the pointer entering it
+ * to its tooltip showing. The page's own clock leaves out Playwright's waits, so the time is the
+ * delay plus a frame or two, and it is never under the real delay.
+ */
+async function rest(page: Page, el: ReturnType<Page['locator']>) {
   await page.mouse.move(1, 1);
-  await selector.hover();
-  await page.waitForTimeout(early);
   await expect(tooltip(page)).toHaveCount(0);
+  await el.scrollIntoViewIfNeeded();
+  const box = (await el.boundingBox())!;
+  await page.evaluate(() => {
+    const at = ((window as unknown as { tipAt: { enter: number; shown: number } }).tipAt = { enter: 0, shown: 0 });
+    document.addEventListener('pointerover', () => (at.enter = performance.now()), { once: true, capture: true });
+    const seen = new MutationObserver(() => {
+      if (!document.querySelector('[role="tooltip"]:not([data-closed])')) return;
+      at.shown = performance.now();
+      seen.disconnect();
+    });
+    seen.observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  // One step, from the corner straight onto the element: the first pointerover is the element's.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(tooltip(page)).toBeVisible();
+  return page.evaluate(() => {
+    const { enter, shown } = (window as unknown as { tipAt: { enter: number; shown: number } }).tipAt;
+    return shown - enter;
+  });
 }
 
 /** Presses Tab until the element has focus. */
@@ -31,8 +58,10 @@ async function tabTo(page: Page, el: ReturnType<Page['locator']>) {
 test('hover shows the label and its key chips after the toolbar delay, and names the tooltip', async ({ page }) => {
   await page.goto(`${B}/inbox`);
   const search = page.locator('.pm-sidebar button.pm-search');
-  // Not at 200ms: the toolbar delay is 370ms.
-  await rest(page, search, 200);
+  // The toolbar delay, 370ms: not at once, and not the rail's 1s.
+  const ms = await rest(page, search);
+  expect(ms).toBeGreaterThan(TOOLBAR);
+  expect(ms).toBeLessThan(RAIL);
   await expectTooltip(page, 'Search', ['⌘', 'K']);
   // While it shows, the button's aria-describedby names it.
   const id = await tooltip(page).getAttribute('id');
@@ -44,11 +73,11 @@ test('hover shows the label and its key chips after the toolbar delay, and names
 
 test('the sidebar rows wait the rail delay, and a row hint sits on its title', async ({ page }) => {
   await page.goto(`${B}/inbox`);
-  // Activity's count, in words: not at 600ms, since the rail delay is 1s.
-  await rest(page, page.locator('.pm-nav button', { hasText: 'Activity' }), 600);
+  // Activity's count, in words, after the rail delay, 1s.
+  expect(await rest(page, page.locator('.pm-nav button', { hasText: 'Activity' }))).toBeGreaterThan(RAIL);
   await expectTooltip(page, '1 needs you');
   // A row's kind, priority and blockers (SB-041), on its title text.
-  await rest(page, page.locator('.pm-content .list-row', { hasText: 'SB-003' }).locator('.pm-row-hint'), 600);
+  expect(await rest(page, page.locator('.pm-content .list-row', { hasText: 'SB-003' }).locator('.pm-row-hint'))).toBeGreaterThan(RAIL);
   await expectTooltip(page, 'Task · Blocked by SB-002');
   // Activity: who did what, on the row's title.
   await page.goto(`${B}/activity`);
@@ -60,12 +89,61 @@ test('keyboard focus shows the tooltip at once', async ({ page }) => {
   await page.goto(`${B}/inbox`);
   await tabTo(page, page.locator('.pm-sidebar button.pm-search'));
   await expectTooltip(page, 'Search', ['⌘', 'K']);
-  // A sidebar row: its focus reaches the tooltip on the row's wrapper.
-  await tabTo(page, page.locator('.pm-nav button', { hasText: 'Activity' }));
+  // The live mark is a tab stop: its state in words, with the focus ring.
+  await page.goto(`${B}/inbox`);
+  await expect(page.locator('.pm-live[data-live="true"]')).toBeVisible();
+  const live = page.locator('.pm-live');
+  await tabTo(page, live);
+  await expectTooltip(page, 'Live: changes appear as they happen');
+  await expect(live).toHaveCSS('outline-style', 'solid');
+  // A sidebar row: its focus reaches the tooltip on the row's wrapper, and the row's own button
+  // names the hint, so a screen reader reads it (the wrapper never has focus).
+  const activity = page.locator('.pm-nav button', { hasText: 'Activity' });
+  await tabTo(page, activity);
   await expectTooltip(page, '1 needs you');
+  const described = await activity.getAttribute('aria-describedby');
+  expect(described).toBeTruthy();
+  await expect(page.locator(`[id="${described}"]`)).toHaveText('1 needs you');
+  await expect(page.locator('.pm-nav button', { hasText: 'Inbox' })).not.toHaveAttribute('aria-describedby');
   // The top bar's read-only chip is a tab stop, so a keyboard reads its description.
   await tabTo(page, page.locator('.pm-readonly'));
   await expectTooltip(page, 'pm 1.x shows boards read-only until the write API (PLAN-001 Task 6). Use the pm CLI to change things.');
+  // The project map's hinted column heads are tab stops; Resolved has no hint and is not.
+  await page.goto(`${B}/project/SPRINT-001`);
+  const head = (name: string) => page.locator('.pm-pcol-title', { hasText: name });
+  await tabTo(page, head('Frontier'));
+  await expectTooltip(page, 'Unblocked · unclaimed');
+  await expect(head('Frontier')).toHaveCSS('outline-style', 'solid');
+  await tabTo(page, head('Blocked'));
+  await expectTooltip(page, 'Behind the fog');
+  await expect(head('Resolved')).not.toHaveAttribute('tabindex');
+});
+
+test('"+ N more" projects is a button that names itself and opens search', async ({ page }) => {
+  // Thirteen more open projects than the fixture's one: the sidebar shows twelve.
+  await page.route('**/api/boards/e2e/sprints', async (route) => {
+    const sprints = await (await route.fetch()).json();
+    const more = Array.from({ length: 13 }, (_, i) => ({ ...sprints[0], id: `SPRINT-${100 + i}`, name: `Extra ${i + 1}`, createdAt: `2026-11-${String(i + 1).padStart(2, '0')}T00:00:00.000Z` }));
+    await route.fulfill({ json: [...sprints, ...more] });
+  });
+  await page.goto(`${B}/inbox`);
+  const more = page.locator('.pm-sidebar').getByRole('button', { name: '+ 2 more' });
+  await expect(more).toBeVisible();
+  expect(await rest(page, more)).toBeGreaterThan(RAIL);
+  await expectTooltip(page, 'Search the others', ['⌘', 'K']);
+  await more.click();
+  await expect(page.locator('.pm-qo-input')).toBeFocused();
+});
+
+test("a frontier card's claim shows how long ago it was claimed, on hover", async ({ page }) => {
+  await page.route('**/api/boards/e2e/items', async (route) => {
+    const items = await (await route.fetch()).json();
+    const at = new Date(Date.now() - 2 * 3600_000).toISOString();
+    await route.fulfill({ json: items.map((i: { id: string }) => (i.id === 'SB-001' ? { ...i, assignee: 'claude', assignedAt: at } : i)) });
+  });
+  await page.goto(`${B}/project/SPRINT-001`);
+  await page.locator('.pm-pcol .pm-claim', { hasText: 'claude' }).hover();
+  await expectTooltip(page, 'Claimed 2h ago');
 });
 
 test('the detail panel: Close shows Esc, Start names its command, and both draw over the panel', async ({ page }) => {
