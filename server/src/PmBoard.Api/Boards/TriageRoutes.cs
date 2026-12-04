@@ -105,7 +105,7 @@ public static class TriageRoutes
     private static async Task<IResult> ResolveOne(Write w, string key)
     {
         if (w.Unknown("a resolve", ResolveFields.Where(f => f != "id").ToArray()) is { } unknown) return unknown;
-        var (result, refusal) = await Resolve(w, key, w.Body);
+        var (result, refusal) = await Resolve(w, key, w.Body, []);
         return refusal is not null ? Write.Error(refusal.Status, refusal.Message) : Write.Json(result!);
     }
 
@@ -113,9 +113,10 @@ public static class TriageRoutes
     /// One capture to what it became:
     /// item (title, and type, priority, labels, body, exploring, taskId), comment (on, text),
     /// task (on a TASK: a progress note, text; on a PLAN: a new task, title) or drop (reason).
-    /// The text of a comment, note or item body is the capture's own unless given.
+    /// The text of a comment, note or item body is the capture's own unless given. `on` may name an
+    /// earlier capture: it means the record that capture became.
     /// </summary>
-    private static async Task<(JsonObject? Result, Refusal? Refusal)> Resolve(Write w, string key, JsonObject e)
+    private static async Task<(JsonObject? Result, Refusal? Refusal)> Resolve(Write w, string key, JsonObject e, Dictionary<string, string> became)
     {
         var c = (
             await w.Db.Captures.FromSql($"SELECT * FROM captures WHERE board_id = {w.Board.Id} AND key = {key.ToUpper()} FOR UPDATE")
@@ -124,6 +125,15 @@ public static class TriageRoutes
         ).SingleOrDefault();
         if (c is null) return (null, new(404, $"{key} is not a capture on this board"));
         if (c.ResolvedAt is not null) return (null, new(409, $"{c.Key} is already resolved: {c.Outcome}{(c.TargetKey is null ? "" : " " + c.TargetKey)}"));
+        // `on` may name a capture resolved before (in this run or earlier): the record it became.
+        if (Js.Truthy(e["on"]) && Js.Text(e["on"])!.ToUpper() is var onKey && onKey.StartsWith("CAP-", StringComparison.Ordinal))
+        {
+            var to = became.TryGetValue(onKey, out var k) ? k
+                : await w.Db.Captures.Where(x => x.BoardId == w.Board.Id && x.Key == onKey).Select(x => x.TargetKey).SingleOrDefaultAsync();
+            if (to is null) return (null, new(400, $"{onKey} became no record yet: resolve it first, earlier in the run"));
+            e = e.DeepClone().AsObject();
+            e["on"] = to;
+        }
         var outcome = Js.Text(e["as"]);
         var text = Js.Truthy(e["text"]) ? Js.Text(e["text"])! : c.Text;
         var result = new JsonObject { ["id"] = c.Key, ["outcome"] = outcome };
@@ -248,7 +258,7 @@ public static class TriageRoutes
                 var id = Js.Text(e["id"])!;
                 var bad = e.Select(kv => kv.Key).Where(k => !ResolveFields.Contains(k)).ToList();
                 if (bad.Count > 0) return Write.Error(400, $"resolve[{i}] ({id}): unknown field {string.Join(", ", bad)}. Allowed: {string.Join(", ", ResolveFields)}");
-                var (result, refusal) = await Resolve(w, id, e);
+                var (result, refusal) = await Resolve(w, id, e, became);
                 if (refusal is not null) return Write.Error(refusal.Status, $"resolve[{i}] ({id}): {refusal.Message}");
                 resolved.Add(result);
                 if (result!["target"] is { } t) became[id.ToUpper()] = (string)t!;

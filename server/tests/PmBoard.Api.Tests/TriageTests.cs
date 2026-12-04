@@ -164,6 +164,31 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         Assert.Equal(("Add the migration", "the plan also needs a migration step"), ((string)tasks[2]!["title"]!, (string)tasks[2]!["description"]!));
     }
 
+    [Fact]
+    public async Task A_comment_on_an_earlier_capture_goes_on_the_item_it_became()
+    {
+        var slug = await Board();
+        await Post($"/api/boards/{slug}/captures", new { text = "export drops the last row" });
+        await Post($"/api/boards/{slug}/captures", new { text = "export also drops the header when empty" });
+        await Post($"/api/boards/{slug}/captures", new { text = "same again" });
+        var (status, run) = await Post($"/api/boards/{slug}/triage", new
+        {
+            resolve = new object[]
+            {
+                new { id = "CAP-001", @as = "item", title = "Export drops rows" },
+                new { id = "CAP-002", @as = "comment", on = "cap-001" },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("SB-006", (string)run!["resolved"]![1]!["target"]!);
+        Assert.Equal("export also drops the header when empty", (string)(await Get($"/api/boards/{slug}/items/SB-006")).Body!["comments"]![0]!["text"]!);
+        // In a later request, the capture's target still answers.
+        Assert.Equal("SB-006", (string)(await Post($"/api/boards/{slug}/captures/CAP-003/resolve", new { @as = "comment", on = "CAP-001" })).Body!["target"]!);
+        await Post($"/api/boards/{slug}/captures", new { text = "x" });
+        var early = await Post($"/api/boards/{slug}/captures/CAP-004/resolve", new { @as = "comment", on = "CAP-009" });
+        Assert.Contains("became no record yet", (string)early.Body!["error"]!);
+    }
+
     [Theory]
     [InlineData("drop", null, "drop needs a reason")]
     [InlineData("comment", null, "comment needs on")]
