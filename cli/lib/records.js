@@ -241,6 +241,10 @@ export function buildPatchBody() {
     else if (key === 'items') body.itemIds = val.split(',');
     else if (key === 'related') body.related = val === '' ? [] : val.split(',');
     else if (key === 'blockedBy') body.blockedBy = val === '' ? [] : val.split(',');
+    // DD-043's item fields: labels, the exploring flag and the link to a plan task.
+    else if (key === 'labels' || key === 'label') body.labels = val === '' ? [] : val.split(',');
+    else if (key === 'exploring') body.exploring = val === 'true' ? true : val === 'false' ? false : val;
+    else if (key === 'task') body.taskId = val === '' ? null : val;
     else body[key] = val;
   }
   return body;

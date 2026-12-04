@@ -44,6 +44,24 @@ pm 1.1 removed `sweep`, `explore`, `suggest`, `review`, `plan-update`, `sdds`, `
 `sprints`: each now names the command to use instead (DD-028). `issue`, `decision`, `concern`,
 `gap`, `sdd`, `design`, `prompt`, `plans` and `sprint` still work, but the help leaves them out.
 
+## Capture, ask and triage (DD-043)
+
+A working agent does not file issues. It notes a finding and goes on:
+
+```sh
+pm capture "Settings: the save button stays grey after an edit in dark mode"
+```
+
+pm adds the repo, branch, session label (`--as`, `PM_SESSION` or `CLAUDE_SESSION_ID`) and the
+plan and task (`--plan`/`--task`, or `PM_PLAN`/`PM_TASK`). The capture goes to the board's triage
+heap, which the dashboard does not show. To wait for Terje, ask: `pm ask TASK-043 "..."`. The
+question stays in `pm needs` until `pm answer Q-001 "..."`, and the answer lands on the record.
+
+Triage runs at the start of daily planning, in a subagent that follows
+[cli/triage/TRIAGE.md](triage/TRIAGE.md): `pm triage` lists the heap, `pm triage apply < run.json`
+applies the results, and `pm triage expire` archives the backlog items untouched for 14 days.
+`pm patch <id> --labels a,b --exploring true --task TASK-NNN` sets the item fields DD-043 adds.
+
 ## Change a body
 
 A body write never loses text (DD-030, since pm 1.2). Several agents write the same records.

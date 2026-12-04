@@ -17,12 +17,13 @@ import {
   printList, fetchTerms, printGlossary, printTerm, printGlossaryFooter, printSprintOverview, printPlanOverview, nextTaskSummary,
   printWrite, changes, claimEnd, archived, truncate
 } from './output.js';
+import { captureBody, formatTriage, formatApply, formatExpire, formatNeeds, resolvedLine } from './triage.js';
 import {
   fetchListByType, routeById, commentRoute, expandFileArg, resolveBody, buildItemBody,
   buildPatchBody, rejectCommandWordTitle, bodyField, bodyHash, withBodyHash
 } from './records.js';
 
-export const GROUPS = ['Read', 'Write', 'Plans and tasks', 'Projects', 'More', 'Setup'];
+export const GROUPS = ['Capture and ask', 'Read', 'Write', 'Triage', 'Plans and tasks', 'Projects', 'More', 'Setup'];
 
 const LIST_FLAGS = ['type', 'stage', 'priority', 'sprint', 'frontier', 'all-claims', 'limit', 'all', 'json'];
 const LIST_FLAG_HELP = [
@@ -49,15 +50,19 @@ const get = {
   name: 'get', aliases: ['show'], group: 'Read',
   synopsis: 'get <id> [--brief]', usage: 'get <id> [--brief]',
   summary: 'One record as JSON; the terms it mentions follow',
-  help: 'Shows an item, design, plan, project or task by its id. A task comes with its planId. The\nglossary terms that its title, body and comments mention are listed after it, on stderr, so\nstdout stays pure JSON. A record with a body has bodyHash, for pm patch --base (DD-030).',
+  help: 'Shows an item, design, plan, project, task, capture (CAP) or question (Q) by its id. A task comes with its planId. The\nglossary terms that its title, body and comments mention are listed after it, on stderr, so\nstdout stays pure JSON. A record with a body has bodyHash, for pm patch --base (DD-030).',
   flags: ['brief'],
   flagHelp: [['--brief', 'Leave out the body and comments; show their sizes and bodyHash instead']],
-  examples: ['pm get SB-042', 'pm get TASK-021', 'pm get PLAN-003 --brief'],
+  examples: ['pm get SB-042', 'pm get TASK-021', 'pm get Q-003', 'pm get PLAN-003 --brief'],
   async run() {
     const id = positional[0];
     if (!id) usageError('Usage: pm get <id>');
     // A task by its key (DD-026). 0.x refused: tasks were read through their plan.
-    const path = /^TASK-\d+$/i.test(id) ? `/api/tasks/${id}` : routeById(id);
+    // A capture or a question by its key (DD-043).
+    const path = /^TASK-\d+$/i.test(id) ? `/api/tasks/${id}`
+      : /^CAP-\d+$/i.test(id) ? `/api/captures/${id}`
+      : /^Q-\d+$/i.test(id) ? `/api/questions/${id}`
+      : routeById(id);
     if (flags.brief === 'true') {
       // Metadata-only view: everything except the large free-text fields,
       // with size hints so agents know when a full `pm get` is worth it.
@@ -190,6 +195,9 @@ Items (SB, DD, DC, GAP, ...):
   --assignee LABEL      Force-set/override a claim ('' clears). Normal claiming
                         goes through "pm claim <id> --as LABEL" (conflict-checked)
   --aliases a,b         A term's inflections
+  --labels a,b          Set labels (comma-separated; '' clears): bug, idea, polish, ...
+  --exploring true|false  Needs a grill or probe session before it can join a plan
+  --task TASK-NNN       Link to the plan task that works on it ('' clears)
 
 Designs (SDD):
   --title T             Rename
@@ -216,7 +224,7 @@ const patch = {
   summary: 'Change fields of an item, design, plan or project',
   help: patchHelp,
   fields: () => true,
-  examples: ['pm patch SB-042 --stage done', 'pm patch SB-042 --prepend-body @block.md', 'pm patch SB-042 --body @new.md --base 3f2a9c1b04de', 'pm patch SB-042 --blockedBy SB-040,SB-041', "pm patch SB-042 --assignee ''"],
+  examples: ['pm patch SB-042 --stage done', 'pm patch SB-042 --exploring true --labels idea,research', 'pm patch SB-042 --prepend-body @block.md', 'pm patch SB-042 --body @new.md --base 3f2a9c1b04de', 'pm patch SB-042 --blockedBy SB-040,SB-041', "pm patch SB-042 --assignee ''"],
   async run() {
     const id = positional[0];
     if (!id) usageError('Usage: pm patch <id> [--key value ...]');
@@ -285,6 +293,160 @@ const archive = {
     if (positional.length === 0) usageError('Usage: pm archive <id> [<id2>...]');
     const answer = await api('POST', '/api/items/archive', { ids: positional }, { silent: true });
     printWrite(answer, archived(answer, 'archived nothing: no live item has those ids'));
+  },
+};
+
+// --- capture and ask (DD-043) ---
+
+const capture = {
+  name: 'capture', write: true, group: 'Capture and ask',
+  synopsis: 'capture "text"', usage: 'capture "text" [--as LABEL] [--plan PLAN-NNN] [--task TASK-NNN]',
+  summary: 'Note a finding for triage: a bug, an idea, a loose end',
+  help: 'Drops a finding into the board\'s triage heap, in your own words: what you saw, where, and\nwhy it matters. Do not file an issue, pick a type, a title, a priority or labels: triage does\nthat at daily planning, and the dashboard does not show the heap.\n\npm adds the git repo and branch, the session label (--as, else PM_SESSION, else\nCLAUDE_SESSION_ID), and the plan and task you work on (--plan and --task, else PM_PLAN and\nPM_TASK). The text can be @file.md, or - for stdin.\n\nTo ask Terje something and wait for the answer, use pm ask.',
+  flags: ['as', 'plan', 'task'],
+  flagHelp: [
+    ['--as LABEL', 'This session\'s label (default: $PM_SESSION, $CLAUDE_SESSION_ID)'],
+    ['--plan PLAN-NNN', 'The plan you work on (default: $PM_PLAN)'],
+    ['--task TASK-NNN', 'The task you work on (default: $PM_TASK)'],
+  ],
+  examples: ['pm capture "Settings page: the save button stays grey after an edit in dark mode"', 'pm capture "Old boards need a migration for the new labels field" --task TASK-043'],
+  async run() {
+    if (!positional.length) usageError('Usage: pm capture "text"');
+    // Unquoted words are one text: `pm capture the cache is cold` works too.
+    const text = String(await expandFileArg(positional.join(' '), 'text') || '').trim();
+    if (!text) usageError('Usage: pm capture "text": the text is empty');
+    const c = await api('POST', '/api/captures', captureBody(text, { flags }), { silent: true });
+    printWrite(c, `captured ${c.id}`);
+  },
+};
+
+const ask = {
+  name: 'ask', write: true, group: 'Capture and ask',
+  synopsis: 'ask <id> "question"', usage: 'ask <id> "question"',
+  summary: 'Ask Terje a question on a record; it waits in needs you',
+  help: 'Puts a question to Terje on an item, plan, task, design or project. It skips triage and\nstays in needs you until he answers. The answer comes back as a comment on the record (on a\ntask, a progress note): read it with pm get <id> or pm get Q-NNN.\nAsk only what you cannot decide yourself; for a finding, use pm capture.',
+  examples: ['pm ask TASK-043 "Keep 0.x\'s stages readable, or drop them in the migration?"'],
+  async run() {
+    const [id, ...words] = positional;
+    if (!id || !words.length) usageError('Usage: pm ask <id> "question"');
+    const q = await api('POST', '/api/questions', { on: id, text: words.join(' ') }, { silent: true });
+    printWrite(q, `asked ${q.id} on ${q.on}: it waits in needs you. pm get ${q.id} shows the answer`);
+  },
+};
+
+const answer = {
+  name: 'answer', write: true, group: 'Capture and ask',
+  synopsis: 'answer <Q-id or id> "text"', usage: 'answer <Q-id | id> "text"',
+  summary: 'Answer a question; it leaves needs you',
+  help: 'Closes a question and puts the answer on its record as a comment. Give the question\'s id,\nor the record\'s id when it has one open question.',
+  examples: ['pm answer Q-003 "Drop them; DD-043 says states are derived"', 'pm answer TASK-043 "Yes"'],
+  async run() {
+    const [id, ...words] = positional;
+    if (!id || !words.length) usageError('Usage: pm answer <Q-id | id> "text"');
+    const q = await api('POST', `/api/questions/${encodeURIComponent(id)}/answer`, { text: words.join(' ') }, { silent: true });
+    printWrite(q, `answered ${q.id} on ${q.on}`);
+  },
+};
+
+const needs = {
+  name: 'needs', group: 'Read',
+  synopsis: 'needs [--json]', usage: 'needs [--json]',
+  summary: 'What waits for Terje: open questions, urgent items, next up',
+  help: 'For daily planning: the open questions (pm ask), the urgent items that are still open,\nnext up with the reason for each, the backlog against its cap of 30, and how many captures\nwait in the triage heap.',
+  flags: ['json'],
+  flagHelp: [['--json', 'The answer as JSON']],
+  examples: ['pm needs'],
+  async run() {
+    const n = await api('GET', '/api/needs', undefined, { silent: true });
+    if (flags.json === 'true') process.stdout.write(JSON.stringify(n, null, 2) + '\n');
+    else process.stdout.write(formatNeeds(n));
+  },
+};
+
+const RESOLVE_FLAGS = ['as', 'title', 'type', 'priority', 'labels', 'body', 'exploring', 'task', 'on', 'text', 'reason'];
+
+/** pm triage resolve's flags, as the fields of POST /captures/:id/resolve. */
+async function resolveFields() {
+  const b = {};
+  for (const f of RESOLVE_FLAGS) {
+    if (flags[f] === undefined) continue;
+    const v = ['body', 'text'].includes(f) ? await expandFileArg(flags[f], f) : flags[f];
+    if (f === 'task') b.taskId = v;
+    else if (f === 'labels') b.labels = v === '' ? [] : v.split(',');
+    else if (f === 'exploring') b.exploring = v === 'true';
+    else b[f] = v;
+  }
+  return b;
+}
+
+const triage = {
+  name: 'triage', write: true, group: 'Triage',
+  synopsis: 'triage [resolve|apply|expire]',
+  usage: [
+    'triage [--json]',
+    'triage resolve <CAP-id> --as item|comment|task|drop [...]',
+    'triage apply < results.json',
+    'triage expire [--dry-run] [--days N]',
+  ],
+  summary: 'Turn the heap of captures into records (for the triage agent)',
+  help: 'With no action: the heap in full, the open items and the recently archived ones in a line\neach, and the backlog against its cap of 30. The triage agent reads this, and its rules in\ncli/triage/TRIAGE.md.\n\nresolve: one capture to what it became.\n  --as item     a new item: --title, and --type, --priority, --labels, --body, --exploring,\n                --task (the body is the capture\'s text unless --body)\n  --as comment  a comment --on an item, design, plan or project; an archived item comes back\n  --as task     --on TASK-NNN: a progress note; --on PLAN-NNN --title T: a new task\n  --as drop     nothing, with a --reason\n  --text replaces the capture\'s text in a comment, note or new task.\napply: a whole run from JSON on stdin, applied whole or not at all:\n  {"resolve": [{"id": "CAP-001", "as": "item", "title": ..., "labels": [...]}, ...],\n   "nextUp": [{"id": "SB-042", "reason": "..."}]}\n  A nextUp id can be a capture of the run: the item it became. nextUp replaces next up.\nexpire: archives backlog items in no open plan task that nobody touched for 14 days.\n  Exploring items, items with an open question or urgent ones, decisions and terms stay.',
+  flags: [...RESOLVE_FLAGS, 'dry-run', 'days', 'json'],
+  flagHelp: [
+    ['--as OUTCOME', 'resolve: item, comment, task or drop'],
+    ['--title T', 'resolve: the item\'s or new task\'s title'],
+    ['--labels a,b', 'resolve: the item\'s labels'],
+    ['--priority P', 'resolve: urgent, high, normal or low'],
+    ['--on ID', 'resolve: the record a comment or task change goes on'],
+    ['--reason R', 'resolve: why a capture is dropped'],
+    ['--dry-run', 'expire: only say what would go'],
+    ['--days N', 'expire: untouched for more than N days (default 14)'],
+  ],
+  examples: [
+    'pm triage',
+    'pm triage resolve CAP-004 --as item --title "Save button stays grey in dark mode" --labels bug --priority normal',
+    'pm triage resolve CAP-005 --as comment --on SB-031',
+    'pm triage resolve CAP-006 --as drop --reason "duplicate of CAP-004"',
+    'pm triage apply < triage.json',
+    'pm triage expire --dry-run',
+  ],
+  async run() {
+    const action = positional[0];
+    if (!action) {
+      const t = await api('GET', '/api/triage', undefined, { silent: true });
+      process.stdout.write(flags.json === 'true' ? JSON.stringify(t, null, 2) + '\n' : formatTriage(t));
+      return;
+    }
+    if (action === 'resolve') {
+      const id = positional[1];
+      if (!id || !flags.as || flags.as === 'true') usageError('Usage: pm triage resolve <CAP-id> --as item|comment|task|drop [...]');
+      const r = await api('POST', `/api/captures/${encodeURIComponent(id)}/resolve`, await resolveFields(), { silent: true });
+      printWrite(r, resolvedLine(r));
+      return;
+    }
+    if (action === 'apply') {
+      const chunks = [];
+      for await (const chunk of process.stdin) chunks.push(chunk);
+      const input = Buffer.concat(chunks).toString().trim();
+      if (!input) usageError('Usage: pm triage apply < results.json');
+      let run;
+      try { run = JSON.parse(input); } catch (e) { usageError(`Invalid JSON: ${e.message}`); }
+      const a = await api('POST', '/api/triage', run, { silent: true });
+      if (flags.json === 'true') process.stdout.write(JSON.stringify(a, null, 2) + '\n');
+      else process.stdout.write(formatApply(a));
+      return;
+    }
+    if (action === 'expire') {
+      const body = { dryRun: flags['dry-run'] === 'true' };
+      if (flags.days !== undefined) {
+        const days = Number(flags.days);
+        if (!Number.isFinite(days) || days < 1) usageError('--days needs a number of at least 1');
+        body.days = days;
+      }
+      const e = await api('POST', '/api/items/expire', body, { silent: true });
+      printWrite(e, formatExpire(e).trimEnd());
+      return;
+    }
+    usageError('Usage: pm triage [resolve <CAP-id> --as ... | apply < results.json | expire [--dry-run]]');
   },
 };
 
@@ -746,8 +908,10 @@ const gone = (name) => ({
 });
 
 export const COMMANDS = [
-  get, list, ready, glossary,
+  capture, ask, answer,
+  get, list, ready, needs, glossary,
   create, patch, comment, claim, release, archive,
+  triage,
   plan, nextTask, taskUpdate, taskDone,
   project,
   issue, shorthand('decision'), shorthand('concern'), shorthand('gap'), sdd, prompt, plans,

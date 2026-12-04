@@ -35,8 +35,9 @@ export function closest(word, candidates) {
 export const GUESSES = {
   ls: 'list', view: 'get', open: 'get', cat: 'get', read: 'get', find: 'list', search: 'list',
   new: 'create', add: 'create', edit: 'patch', set: 'patch', close: 'patch', done: 'task-done',
-  rm: 'archive', remove: 'archive', delete: 'archive', status: 'project', tasks: 'plan',
+  rm: 'archive', remove: 'archive', delete: 'archive', status: 'project', tasks: 'plan', task: 'plan',
   version: '--version', frontier: 'ready', next: 'next-task', note: 'comment', unclaim: 'release',
+  jot: 'capture', log: 'capture', todo: 'capture', question: 'ask', reply: 'answer', heap: 'triage', inbox: 'triage',
 };
 
 // Flags agents try, and the flag they want, where the command has it.
