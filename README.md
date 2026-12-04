@@ -153,6 +153,27 @@ and never writes into a folder that exists.
   sha256 of the body) or `force: true`. A stale or missing base is 409 `{error, bodyHash}`, and
   nothing changes. A `bodyBase` that is not 12 hex characters is 400. A 0.x or 1.1 CLI sends
   no base, so it cannot replace a filled body.
+- Triage and questions (DD-043; not 0.x). The shapes and rules are in server/docs/data-model.md.
+  - `captures` (POST `{text, repo, branch, session, planId, taskId}`): a capture into the triage
+    heap. GET lists the heap, oldest first (`all=true` adds the resolved ones); `captures/{key}`
+    is one.
+  - `captures/{key}/resolve` (POST): `{as: "item", title, type, priority, labels, body,
+    exploring, taskId}`, `{as: "comment", on, text}` (an archived item comes back), `{as: "task",
+    on: TASK-NNN, text}` (a progress note) or `{as: "task", on: PLAN-NNN, title}` (a new task), or
+    `{as: "drop", reason}`. A resolved capture is 409.
+  - `triage`: GET is what a triage agent reads: the heap, the open items and those archived in
+    the last 60 days in short, next up, and `backlog: {count, cap, over}`. POST `{resolve: [...],
+    nextUp: [{id, reason}]}` applies a whole run in one transaction, or none of it. A nextUp id
+    may be a capture of the run; nextUp replaces next up (at most 5).
+  - `items/expire` (POST `{dryRun, days}`): archives the backlog items untouched for more than 14
+    days, and answers what it archived and the backlog after it.
+  - `questions` (POST `{on, text}`); GET lists the open ones (`all=true`, `on=KEY`);
+    `questions/{key}`; `questions/{key}/answer` (POST `{text}`), where the key may be a record's
+    with one open question.
+  - `needs`: open questions, urgent open items, next up, the backlog and the heap's size.
+  - `items` and `items/{id}` take `derived=true` (adds `state`, `plan`, `exploring`, `needsYou`,
+    `questions`), `state=backlog|active|done` and `label=x`. Item POST and PATCH take `labels`,
+    `exploring` and `taskId`.
 - `/api/boards/{slug}/plans/{id}/next-task` and `/plans/{id}/context`: 0.x's two plan reads.
 - `/api/boards/{slug}/tasks/{key}`: one task as it is inside its plan, with `planId`, for
   `pm get TASK-NNN` (DD-026). 0.x had no such route.

@@ -93,21 +93,29 @@ public static partial class PlanWrites
         var plan = await w.Lock(RecordKind.Plan, key);
         if (plan is null) return ReadRoutes.NotFound();
         if (w.Body["tasks"] is not JsonArray { Count: > 0 }) return Write.Error(400, "tasks array required");
+        var (added, total, error) = await Append(w, plan, w.Body["tasks"]);
+        if (error is not null) return error;
+        return Write.Json(new JsonObject { ["added"] = added, ["total"] = total }, 201);
+    }
+
+    /// <summary>Adds tasks at the end of a locked plan; the added tasks as JSON. Triage adds a task with it too.</summary>
+    internal static async Task<(JsonArray Added, int Total, IResult? Error)> Append(Write w, Record plan, JsonNode? input)
+    {
         var existing = await w.LockTasks(plan);
         var current = (await w.Shape(plan))["tasks"]!.AsArray().Select(t => t!.AsObject()).ToList();
-        var built = await BuildTasks(w, plan, w.Body["tasks"], preserve: false);
-        if (built.Error is { } error) return error;
+        var built = await BuildTasks(w, plan, input, preserve: false);
+        if (built.Error is { } error) return ([], 0, error);
         // 0.x resolves and checks the whole list, so an old task's ordinal blockers become keys here too.
         var merged = current.Concat(built.Tasks).ToList();
         ResolveBlockedBy(merged);
-        if (Unresolved(merged) is { Count: > 0 } errors) return Refused(errors);
+        if (Unresolved(merged) is { Count: > 0 } errors) return ([], 0, Refused(errors));
         await SaveTasks(w, plan, existing, merged, rebuild: false);
         plan.UpdatedAt = w.Now;
 
         var newKeys = built.Tasks.Select(t => Js.Str(t["id"])).ToHashSet();
         var tasks = (await w.Shape(plan))["tasks"]!.AsArray();
         var added = tasks.Where(t => newKeys.Contains((string)t!["id"]!)).Select(t => t!.DeepClone()).ToArray();
-        return Write.Json(new JsonObject { ["added"] = new JsonArray(added), ["total"] = tasks.Count }, 201);
+        return (new JsonArray(added), tasks.Count, null);
     }
 
     private static async Task<IResult> PatchTask(Write w, string planKey, string taskKey)

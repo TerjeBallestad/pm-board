@@ -29,10 +29,14 @@ public static class ReadRoutes
 
         g.MapGet(
             "/items",
-            async (string slug, BoardDb db, HttpResponse res, string? type, string? stage, string? priority, string? sprintId, string? frontier, string? allClaims, string? sort, string? limit, string? fields) =>
+            async (string slug, BoardDb db, HttpResponse res, string? type, string? stage, string? priority, string? sprintId, string? frontier, string? allClaims, string? sort, string? limit, string? fields, string? derived, string? state, string? label) =>
             {
                 var lq = ListQuery.Parse(sort, limit, fields);
                 if (lq.Refusal is { } refused) return refused;
+                if (state is not null && !ItemState.All.Contains(state) || state == ItemState.Archived)
+                {
+                    return Write.Error(400, "state must be backlog, active or done (archived items: /items/archived)");
+                }
                 if (await Board(db, slug) is not { } p) return NotFound();
                 var q = Live(db, p, RecordKind.Item);
                 if (type is not null) q = q.Where(r => r.Type == type);
@@ -44,22 +48,36 @@ public static class ReadRoutes
                 {
                     items = Frontier(p, items, await Live(db, p, RecordKind.Item).ToListAsync(), allClaims == "true");
                 }
-                return await lq.Answer(db, res, items);
+                if (label is not null) items = items.Where(r => HasLabel(r, label)).ToList();
+                // DD-043's derived states: added only when asked, so the 0.x shape stays as it was.
+                BoardFacts? facts = derived == "true" || state is not null ? await BoardFacts.Load(db, p) : null;
+                if (state is not null) items = items.Where(r => facts!.State(r) == state).ToList();
+                return await lq.Answer(db, res, items, derived == "true" ? facts : null);
             }
         );
 
         g.MapGet(
             "/items/archived",
-            async (string slug, BoardDb db, string? type) =>
+            async (string slug, BoardDb db, string? type, string? derived) =>
             {
                 if (await Board(db, slug) is not { } p) return NotFound();
                 var q = db.Records.Where(r => r.BoardId == p.Id && r.Kind == RecordKind.Item && r.ArchivedAt != null);
                 if (type is not null) q = q.Where(r => r.Type == type);
-                return Results.Json(await Shape(db, await q.OrderBy(r => r.Key).ToListAsync()));
+                var rows = await q.OrderBy(r => r.Key).ToListAsync();
+                return Results.Json(await Decorated(db, p, rows, derived == "true"));
             }
         );
 
-        g.MapGet("/items/{key}", (string slug, string key, BoardDb db) => One(db, slug, RecordKind.Item, key));
+        g.MapGet(
+            "/items/{key}",
+            async (string slug, string key, BoardDb db, string? derived) =>
+            {
+                if (derived != "true") return await One(db, slug, RecordKind.Item, key);
+                if (await Board(db, slug) is not { } p) return NotFound();
+                var r = await Live(db, p, RecordKind.Item).SingleOrDefaultAsync(x => x.Key == key);
+                return r is null ? NotFound() : Results.Json((await Decorated(db, p, [r], true))[0]);
+            }
+        );
 
         g.MapGet(
             "/designs",
@@ -148,6 +166,20 @@ public static class ReadRoutes
 
         g.MapGlossaryRoutes();
     }
+
+    /// <summary>The 0.x JSON for each item, with the derived fields when asked (BoardFacts.Decorate).</summary>
+    private static async Task<JsonArray> Decorated(BoardDb db, Board p, List<Record> rows, bool derived)
+    {
+        var shaped = await Shape(db, rows);
+        if (!derived) return shaped;
+        var facts = await BoardFacts.Load(db, p);
+        for (var i = 0; i < rows.Count; i++) facts.Decorate(shaped[i]!.AsObject(), rows[i]);
+        return shaped;
+    }
+
+    private static bool HasLabel(Record r, string label) =>
+        r.Fields.RootElement.TryGetProperty("labels", out var a) && a.ValueKind == JsonValueKind.Array
+        && a.EnumerateArray().Any(x => x.ValueKind == JsonValueKind.String && x.GetString() == label.ToLowerInvariant());
 
     internal static IResult NotFound() => Results.Json(new { error = "Not found" }, statusCode: 404);
 

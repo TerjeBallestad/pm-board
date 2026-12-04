@@ -10,7 +10,7 @@ namespace PmBoard.Api.Boards;
 public static class ItemWrites
 {
     private static readonly string[] PatchFields =
-        ["title", "priority", "pillar", "stage", "body", "bodyPrepend", "bodyAppend", "bodyBase", "force", "related", "affectedFiles", "blockedBy", "aliases", "sprintId", "assignee"];
+        ["title", "priority", "pillar", "stage", "body", "bodyPrepend", "bodyAppend", "bodyBase", "force", "related", "affectedFiles", "blockedBy", "aliases", "sprintId", "assignee", .. ItemExtras.Names];
 
     public static void MapItemWrites(this RouteGroupBuilder g)
     {
@@ -29,17 +29,26 @@ public static class ItemWrites
 
     private static async Task<IResult> Create(Write w)
     {
-        var b = w.Body;
-        if (!Js.Truthy(b["title"])) return Write.Error(400, "title required");
+        var (r, error) = await NewItem(w, w.Body);
+        if (error is not null) return error;
+        var o = await w.Shape(r!);
+        o["body"] = r!.Body; // 0.x answers with the record it holds in memory, body "" included
+        return Write.Json(o, 201);
+    }
+
+    /// <summary>A new item from a create body, added to the write. Triage makes items with it too.</summary>
+    internal static async Task<(Record? Item, IResult? Error)> NewItem(Write w, JsonObject b)
+    {
+        if (!Js.Truthy(b["title"])) return (null, Write.Error(400, "title required"));
         var typePrefix = w.Cfg.TypePrefix();
         var type = b["type"];
         // An unknown type used to fall through to the first prefix in 0.x, and 0.x fixed that: so does 1.x.
         if (Js.Truthy(type) && !typePrefix.ContainsKey(Js.Str(type)))
         {
-            return Write.Error(
+            return (null, Write.Error(
                 400,
                 $"Unknown type \"{Js.Str(type)}\". Configured types: {string.Join(", ", typePrefix.Keys.Order(StringComparer.Ordinal))}"
-            );
+            ));
         }
         // 0.x falls back to the first entityTypes key. The defaults come first in 0.x's merge, so that
         // is SB on every board (jsonb keeps no key order to read it from).
@@ -66,12 +75,10 @@ public static class ItemWrites
             ["aliases"] = Js.Truthy(b["aliases"]) ? b["aliases"]!.DeepClone() : new JsonArray(),
         };
         Write.SetBlockedBy(r, fields, Js.Truthy(b["blockedBy"]) ? b["blockedBy"] : new JsonArray());
+        if (await ItemExtras.Apply(w, fields, b) is { } bad) return (null, Write.Error(400, bad));
         Write.SetFields(r, fields);
         w.Db.Records.Add(r);
-
-        var o = await w.Shape(r);
-        o["body"] = r.Body; // 0.x answers with the record it holds in memory, body "" included
-        return Write.Json(o, 201);
+        return (r, null);
     }
 
     private static async Task<IResult> Patch(Write w, string key)
@@ -98,6 +105,7 @@ public static class ItemWrites
         {
             if (Js.Has(b, name)) fields[name] = b[name]?.DeepClone();
         }
+        if (await ItemExtras.Apply(w, fields, b) is { } bad) return Write.Error(400, bad);
         if (Js.Has(b, "assignee"))
         {
             // Patch is the force path: no conflict check (that is POST :id/claim).
@@ -192,7 +200,7 @@ public static class ItemWrites
     }
 
     /// <summary>store.archiveItems: live items only; an id that is not one is passed over.</summary>
-    private static async Task<List<string>> ArchiveKeys(Write w, IEnumerable<string> keys)
+    internal static async Task<List<string>> ArchiveKeys(Write w, IEnumerable<string> keys)
     {
         var moved = new List<string>();
         foreach (var key in keys)

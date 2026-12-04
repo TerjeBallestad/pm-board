@@ -1,0 +1,405 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using PmBoard.Api.Data;
+using PmBoard.Api.Import;
+
+namespace PmBoard.Api.Tests;
+
+/// <summary>
+/// DD-043 on the server: the triage heap, resolving captures, questions and needs you, labels and
+/// the exploring flag, the link to a plan task, derived states and the 14-day expiry.
+/// </summary>
+public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IAsyncLifetime
+{
+    private HttpClient _http = null!;
+
+    public async Task InitializeAsync() => _http = await factory.Writer("terje");
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private static string Ago(TimeSpan t) => DateTimeOffset.UtcNow.Subtract(t).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
+
+    /// <summary>
+    /// SB-001 fresh, SB-002 named by an open task's text, SB-003 linked to TASK-001 by taskId later,
+    /// SB-004 done, SB-005 archived, DD-001 a decision. Times are relative to now, for the expiry.
+    /// </summary>
+    private async Task<string> Board(string? extraItems = null)
+    {
+        var slug = "triage-" + Guid.NewGuid().ToString("N")[..8];
+        var fresh = Ago(TimeSpan.FromDays(1));
+        var dump = JsonNode.Parse(
+            $$"""
+            {
+              "format": "pm-v0-export",
+              "board": { "slug": "{{slug}}", "name": "Triage test", "config": {} },
+              "items": [
+                { "id": "SB-001", "type": "issue", "title": "Fresh", "stage": "inbox", "updatedAt": "{{fresh}}" },
+                { "id": "SB-002", "type": "issue", "title": "Named by a task", "stage": "inbox", "updatedAt": "{{fresh}}" },
+                { "id": "SB-003", "type": "issue", "title": "Linked later", "stage": "inbox", "updatedAt": "{{fresh}}" },
+                { "id": "SB-004", "type": "issue", "title": "Done", "stage": "done", "updatedAt": "{{fresh}}" },
+                { "id": "DD-001", "type": "decision", "title": "A decision", "stage": "inbox", "updatedAt": "{{Ago(TimeSpan.FromDays(100))}}" }
+                {{extraItems}}
+              ],
+              "designs": [],
+              "plans": [
+                { "id": "PLAN-001", "title": "Open plan", "stage": "planned", "tasks": [
+                  { "id": "TASK-001", "title": "First", "status": "pending", "description": "Fixes SB-002." },
+                  { "id": "TASK-002", "title": "Closed one", "status": "done", "description": "Was SB-001." } ] },
+                { "id": "PLAN-002", "title": "Done plan", "stage": "done", "tasks": [ { "id": "TASK-003", "title": "Old", "status": "pending" } ] }
+              ],
+              "sprints": [ { "id": "SPRINT-001", "name": "P", "status": "active" } ], "milestones": [],
+              "archive": { "items": [ { "id": "SB-005", "type": "issue", "title": "Archived once", "stage": "inbox", "archivedAt": "{{Ago(TimeSpan.FromDays(3))}}" } ], "designs": [], "archivedAt": {} },
+              "quarantined": [], "sidecarTests": {}, "notRead": [], "attachments": []
+            }
+            """
+        )!;
+        using var scope = factory.Services.CreateScope();
+        await new V0Importer(scope.ServiceProvider.GetRequiredService<BoardDb>()).ImportAsync(dump);
+        return slug;
+    }
+
+    private async Task<(HttpStatusCode Status, JsonNode? Body)> Send(HttpMethod method, string path, object? body = null, HttpClient? http = null)
+    {
+        using var req = new HttpRequestMessage(method, path);
+        if (body is not null) req.Content = JsonContent.Create(body);
+        var res = await (http ?? _http).SendAsync(req);
+        var text = await res.Content.ReadAsStringAsync();
+        return (res.StatusCode, text.Length > 0 ? JsonNode.Parse(text) : null);
+    }
+
+    private Task<(HttpStatusCode Status, JsonNode? Body)> Get(string path) => Send(HttpMethod.Get, path);
+
+    private Task<(HttpStatusCode Status, JsonNode? Body)> Post(string path, object? body = null) => Send(HttpMethod.Post, path, body ?? new { });
+
+    private static List<string> Ids(JsonNode? list) => list!.AsArray().Select(x => (string)x!["id"]!).ToList();
+
+    // --- captures ---
+
+    [Fact]
+    public async Task A_capture_gets_a_key_and_its_context_and_stays_out_of_the_item_lists()
+    {
+        var slug = await Board();
+        var (status, c) = await Post($"/api/boards/{slug}/captures", new { text = "  login button is grey on dark mode  ", repo = "makron", branch = "fix-x", session = "s-1", planId = "PLAN-001", taskId = "TASK-001" });
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Equal("CAP-001", (string)c!["id"]!);
+        Assert.Equal("login button is grey on dark mode", (string)c["text"]!);
+        Assert.Equal("terje", (string)c["author"]!);
+        Assert.Equal(("makron", "fix-x", "s-1", "PLAN-001", "TASK-001"), ((string)c["repo"]!, (string)c["branch"]!, (string)c["session"]!, (string)c["planId"]!, (string)c["taskId"]!));
+        Assert.Equal("CAP-002", (string)(await Post($"/api/boards/{slug}/captures", new { text = "second" })).Body!["id"]!);
+
+        Assert.Equal(["CAP-001", "CAP-002"], Ids((await Get($"/api/boards/{slug}/captures")).Body));
+        Assert.Equal("second", (string)(await Get($"/api/boards/{slug}/captures/cap-002")).Body!["text"]!);
+        var items = Ids((await Get($"/api/boards/{slug}/items")).Body);
+        Assert.DoesNotContain(items, k => k.StartsWith("CAP-"));
+        Assert.Equal(new[] { "DD-001", "SB-001", "SB-002", "SB-003", "SB-004" }, items.Order());
+    }
+
+    [Fact]
+    public async Task A_capture_needs_text_a_known_field_and_a_token()
+    {
+        var slug = await Board();
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post($"/api/boards/{slug}/captures", new { text = "  " })).Status);
+        var unknown = await Post($"/api/boards/{slug}/captures", new { text = "x", prio = "high" });
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.Status);
+        Assert.Contains("\"prio\"", (string)unknown.Body!["error"]!);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(HttpMethod.Post, $"/api/boards/{slug}/captures", new { text = "x" }, factory.CreateClient())).Status);
+    }
+
+    // --- resolve ---
+
+    [Fact]
+    public async Task A_capture_resolved_as_an_item_makes_a_labelled_item_and_leaves_the_heap()
+    {
+        var slug = await Board();
+        await Post($"/api/boards/{slug}/captures", new { text = "the login button is grey\nsteps: open dark mode" });
+        var (status, r) = await Post($"/api/boards/{slug}/captures/CAP-001/resolve", new { @as = "item", title = "Login button is grey in dark mode", labels = new[] { "Bug", "polish", "bug" }, priority = "normal" });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("SB-006", (string)r!["target"]!);
+
+        var item = (await Get($"/api/boards/{slug}/items/SB-006")).Body!;
+        Assert.Equal("Login button is grey in dark mode", (string)item["title"]!);
+        Assert.Equal(["bug", "polish"], item["labels"]!.AsArray().Select(x => (string)x!));
+        Assert.Equal("normal", (string)item["priority"]!);
+        Assert.Equal("the login button is grey\nsteps: open dark mode", (string)item["body"]!);
+
+        Assert.Empty((await Get($"/api/boards/{slug}/captures")).Body!.AsArray());
+        var done = (await Get($"/api/boards/{slug}/captures/CAP-001")).Body!;
+        Assert.Equal(("item", "SB-006", "terje"), ((string)done["outcome"]!, (string)done["target"]!, (string)done["resolvedBy"]!));
+        var again = await Post($"/api/boards/{slug}/captures/CAP-001/resolve", new { @as = "drop", reason = "x" });
+        Assert.Equal(HttpStatusCode.Conflict, again.Status);
+        Assert.Contains("already resolved: item SB-006", (string)again.Body!["error"]!);
+    }
+
+    [Fact]
+    public async Task A_capture_that_matches_an_archived_item_brings_it_back_with_a_comment()
+    {
+        var slug = await Board();
+        await Post($"/api/boards/{slug}/captures", new { text = "this broke again", session = "s-9" });
+        var (status, r) = await Post($"/api/boards/{slug}/captures/CAP-001/resolve", new { @as = "comment", on = "sb-005" });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.True((bool)r!["restored"]!);
+        var item = (await Get($"/api/boards/{slug}/items/SB-005")).Body!;
+        Assert.Null(item["archivedAt"]);
+        var comment = item["comments"]!.AsArray().Single()!;
+        Assert.Equal(("this broke again", "s-9"), ((string)comment["text"]!, (string)comment["author"]!));
+    }
+
+    [Fact]
+    public async Task A_capture_resolved_as_a_task_change_adds_a_note_or_a_task()
+    {
+        var slug = await Board();
+        await Post($"/api/boards/{slug}/captures", new { text = "found while on task 1: the cache is cold" });
+        await Post($"/api/boards/{slug}/captures", new { text = "the plan also needs a migration step" });
+        var note = await Post($"/api/boards/{slug}/captures/CAP-001/resolve", new { @as = "task", on = "TASK-001" });
+        Assert.Equal(("TASK-001", "PLAN-001"), ((string)note.Body!["target"]!, (string)note.Body["plan"]!));
+        var task = await Post($"/api/boards/{slug}/captures/CAP-002/resolve", new { @as = "task", on = "PLAN-001", title = "Add the migration" });
+        Assert.Equal(HttpStatusCode.OK, task.Status);
+        Assert.Equal("TASK-004", (string)task.Body!["target"]!);
+
+        var plan = (await Get($"/api/boards/{slug}/plans/PLAN-001")).Body!;
+        var tasks = plan["tasks"]!.AsArray();
+        Assert.Equal("found while on task 1: the cache is cold", (string)tasks[0]!["progressNotes"]!.AsArray().Single()!["text"]!);
+        Assert.Equal(("Add the migration", "the plan also needs a migration step"), ((string)tasks[2]!["title"]!, (string)tasks[2]!["description"]!));
+    }
+
+    [Theory]
+    [InlineData("drop", null, "drop needs a reason")]
+    [InlineData("comment", null, "comment needs on")]
+    [InlineData("comment", "TASK-001", "a task takes as: task")]
+    [InlineData("task", "SB-001", "is not a task or plan")]
+    [InlineData("item", null, "title required")]
+    [InlineData("file", null, "as must be one of: item, comment, task, drop")]
+    public async Task A_resolve_that_lacks_what_its_outcome_needs_is_refused(string outcome, string? on, string message)
+    {
+        var slug = await Board();
+        await Post($"/api/boards/{slug}/captures", new { text = "x" });
+        var (status, body) = await Post($"/api/boards/{slug}/captures/CAP-001/resolve", new { @as = outcome, on });
+        Assert.True(status is HttpStatusCode.BadRequest or HttpStatusCode.NotFound, $"{status}");
+        Assert.Contains(message, (string)body!["error"]!);
+        Assert.Single((await Get($"/api/boards/{slug}/captures")).Body!.AsArray());
+    }
+
+    [Fact]
+    public async Task A_triage_run_applies_whole_or_not_at_all_and_next_up_can_name_a_capture()
+    {
+        var slug = await Board();
+        foreach (var t in new[] { "a", "b", "c" }) await Post($"/api/boards/{slug}/captures", new { text = t });
+
+        var bad = await Post($"/api/boards/{slug}/triage", new
+        {
+            resolve = new object[] { new { id = "CAP-001", @as = "item", title = "A" }, new { id = "CAP-002", @as = "drop" } },
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.Status);
+        Assert.Equal("resolve[1] (CAP-002): drop needs a reason", (string)bad.Body!["error"]!);
+        Assert.Equal(3, (await Get($"/api/boards/{slug}/captures")).Body!.AsArray().Count);
+        Assert.Equal(HttpStatusCode.NotFound, (await Get($"/api/boards/{slug}/items/SB-006")).Status);
+
+        var first = await Post($"/api/boards/{slug}/triage", new { nextUp = new[] { new { id = "SB-002", reason = "old pick" } } });
+        Assert.Equal(HttpStatusCode.OK, first.Status);
+
+        var (status, run) = await Post($"/api/boards/{slug}/triage", new
+        {
+            resolve = new object[]
+            {
+                new { id = "CAP-001", @as = "item", title = "A", labels = "bug,idea" },
+                new { id = "CAP-002", @as = "drop", reason = "duplicate of SB-001" },
+                new { id = "CAP-003", @as = "comment", on = "SB-001" },
+            },
+            nextUp = new[] { new { id = "CAP-001", reason = "blocks the demo" }, new { id = "SB-001", reason = "small and ready" } },
+        });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(0, (int)run!["heap"]!);
+        Assert.Equal(["SB-006", "SB-001"], Ids(run["nextUp"]));
+        Assert.Equal(["bug", "idea"], (await Get($"/api/boards/{slug}/items/SB-006")).Body!["labels"]!.AsArray().Select(x => (string)x!));
+
+        var needs = (await Get($"/api/boards/{slug}/needs")).Body!;
+        Assert.Equal(["SB-001", "SB-006"], Ids(needs["nextUp"]));
+        Assert.Equal("blocks the demo", (string)needs["nextUp"]![1]!["reason"]!);
+        Assert.Null((await Get($"/api/boards/{slug}/items/SB-002")).Body!["nextUp"]);
+
+        var tooMany = await Post($"/api/boards/{slug}/triage", new { nextUp = Enumerable.Range(1, 6).Select(i => new { id = "SB-001", reason = "x" }) });
+        Assert.Contains("at most 5", (string)tooMany.Body!["error"]!);
+        Assert.Contains("not an open item", (string)(await Post($"/api/boards/{slug}/triage", new { nextUp = new[] { new { id = "SB-004", reason = "done" } } })).Body!["error"]!);
+    }
+
+    [Fact]
+    public async Task Triage_reads_the_heap_the_open_items_recent_archive_and_the_backlog_in_one_answer()
+    {
+        var slug = await Board();
+        await Post($"/api/boards/{slug}/captures", new { text = "x" });
+        var t = (await Get($"/api/boards/{slug}/triage")).Body!;
+        Assert.Equal(["CAP-001"], Ids(t["captures"]));
+        // DD-001 is a decision: not backlog work. SB-004 is done.
+        Assert.Equal(["SB-001", "SB-002", "SB-003"], Ids(t["open"]));
+        Assert.Equal("active", (string)t["open"]![1]!["state"]!);
+        Assert.Equal("PLAN-001", (string)t["open"]![1]!["plan"]!);
+        Assert.Equal(["SB-005"], Ids(t["archived"]));
+        Assert.Equal((2, 30, 0), ((int)t["backlog"]!["count"]!, (int)t["backlog"]!["cap"]!, (int)t["backlog"]!["over"]!));
+    }
+
+    // --- questions and needs you ---
+
+    [Fact]
+    public async Task A_question_waits_in_needs_you_until_it_is_answered_and_the_answer_lands_on_the_record()
+    {
+        var slug = await Board();
+        var (status, q) = await Post($"/api/boards/{slug}/questions", new { on = "sb-001", text = "Ship with the old icon?" });
+        Assert.Equal(HttpStatusCode.Created, status);
+        Assert.Equal(("Q-001", "SB-001", "Fresh", "terje"), ((string)q!["id"]!, (string)q["on"]!, (string)q["onTitle"]!, (string)q["author"]!));
+
+        var item = (await Get($"/api/boards/{slug}/items/SB-001?derived=true")).Body!;
+        Assert.True((bool)item["needsYou"]!);
+        Assert.Equal(["Q-001"], item["questions"]!.AsArray().Select(x => (string)x!));
+        Assert.Equal(["Q-001"], Ids((await Get($"/api/boards/{slug}/needs")).Body!["questions"]));
+
+        var (answered, a) = await Post($"/api/boards/{slug}/questions/SB-001/answer", new { text = "Yes, ship it." });
+        Assert.Equal(HttpStatusCode.OK, answered);
+        Assert.Equal(("Yes, ship it.", "terje"), ((string)a!["answer"]!, (string)a["answeredBy"]!));
+        Assert.Empty((await Get($"/api/boards/{slug}/needs")).Body!["questions"]!.AsArray());
+        Assert.Single((await Get($"/api/boards/{slug}/questions?all=true")).Body!.AsArray());
+        var comment = (await Get($"/api/boards/{slug}/items/SB-001")).Body!["comments"]!.AsArray().Single()!;
+        Assert.Equal("Answer to Q-001 (Ship with the old icon?): Yes, ship it.", (string)comment["text"]!);
+        Assert.False((bool)(await Get($"/api/boards/{slug}/items/SB-001?derived=true")).Body!["needsYou"]!);
+        Assert.Equal(HttpStatusCode.Conflict, (await Post($"/api/boards/{slug}/questions/Q-001/answer", new { text = "again" })).Status);
+    }
+
+    [Fact]
+    public async Task A_question_on_a_task_is_answered_as_a_progress_note_and_two_open_ones_need_an_id()
+    {
+        var slug = await Board();
+        await Post($"/api/boards/{slug}/questions", new { on = "TASK-001", text = "One?" });
+        await Post($"/api/boards/{slug}/questions", new { on = "TASK-001", text = "Two?" });
+        var both = await Post($"/api/boards/{slug}/questions/TASK-001/answer", new { text = "x" });
+        Assert.Equal(HttpStatusCode.Conflict, both.Status);
+        Assert.Contains("Q-001, Q-002", (string)both.Body!["error"]!);
+        Assert.Equal(HttpStatusCode.OK, (await Post($"/api/boards/{slug}/questions/Q-002/answer", new { text = "Two." })).Status);
+        var notes = (await Get($"/api/boards/{slug}/tasks/TASK-001")).Body!["progressNotes"]!.AsArray();
+        Assert.Equal("Answer to Q-002 (Two?): Two.", (string)notes.Single()!["text"]!);
+        Assert.Equal(["Q-001"], Ids((await Get($"/api/boards/{slug}/questions?on=TASK-001")).Body));
+        Assert.Equal(HttpStatusCode.NotFound, (await Post($"/api/boards/{slug}/questions", new { on = "SB-404", text = "x" })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Post($"/api/boards/{slug}/questions/SB-001/answer", new { text = "x" })).Status);
+    }
+
+    [Fact]
+    public async Task Needs_you_lists_urgent_open_items_and_the_heap_size()
+    {
+        var slug = await Board();
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-001", new { priority = "urgent" });
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-004", new { priority = "critical" });
+        await Post($"/api/boards/{slug}/captures", new { text = "x" });
+        var needs = (await Get($"/api/boards/{slug}/needs")).Body!;
+        Assert.Equal(["SB-001"], Ids(needs["urgent"]));
+        Assert.Equal(1, (int)needs["heap"]!);
+    }
+
+    // --- item fields and derived states ---
+
+    [Fact]
+    public async Task Labels_exploring_and_a_task_link_are_set_and_cleared_and_absent_ones_keep_the_shape()
+    {
+        var slug = await Board();
+        var before = (await Get($"/api/boards/{slug}/items/SB-003")).Body!.AsObject();
+        Assert.False(before.ContainsKey("labels") || before.ContainsKey("exploring") || before.ContainsKey("taskId"));
+
+        var (status, set) = await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-003", new { labels = "Idea, research", exploring = "true", taskId = "TASK-001" });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(["idea", "research"], set!["labels"]!.AsArray().Select(x => (string)x!));
+        Assert.True((bool)set["exploring"]!);
+        Assert.Equal("TASK-001", (string)set["taskId"]!);
+
+        var cleared = (await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-003", new { labels = "", exploring = false, taskId = (string?)null })).Body!.AsObject();
+        Assert.False(cleared.ContainsKey("labels") || cleared.ContainsKey("exploring") || cleared.ContainsKey("taskId"));
+
+        Assert.Contains("not a task", (string)(await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-003", new { taskId = "TASK-404" })).Body!["error"]!);
+        Assert.Contains("true or false", (string)(await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-003", new { exploring = "maybe" })).Body!["error"]!);
+        Assert.Contains("list of words", (string)(await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-003", new { labels = new[] { 1 } })).Body!["error"]!);
+        var created = (await Post($"/api/boards/{slug}/items", new { title = "New", labels = new[] { "bug" } })).Body!;
+        Assert.Equal(["bug"], created["labels"]!.AsArray().Select(x => (string)x!));
+    }
+
+    [Fact]
+    public async Task States_are_derived_from_the_board_and_added_only_when_asked()
+    {
+        var slug = await Board();
+        Assert.Null((await Get($"/api/boards/{slug}/items/SB-001")).Body!["state"]);
+
+        string State(JsonNode items, string key) => (string)items.AsArray().Single(x => (string)x!["id"]! == key)!["state"]!;
+        var items = (await Get($"/api/boards/{slug}/items?derived=true")).Body!;
+        Assert.Equal("backlog", State(items, "SB-001")); // named only by a done task
+        Assert.Equal("active", State(items, "SB-002")); // named by an open task's text
+        Assert.Equal("backlog", State(items, "SB-003"));
+        Assert.Equal("done", State(items, "SB-004"));
+
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-003", new { taskId = "TASK-001" });
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-001", new { taskId = "TASK-003" }); // a task of a done plan
+        Assert.Equal(["SB-002", "SB-003"], Ids((await Get($"/api/boards/{slug}/items?state=active")).Body));
+        Assert.Equal("PLAN-001", (string)(await Get($"/api/boards/{slug}/items/SB-003?derived=true")).Body!["plan"]!);
+        Assert.Equal(["DD-001", "SB-001"], Ids((await Get($"/api/boards/{slug}/items?state=backlog")).Body));
+        Assert.Equal("archived", (string)(await Get($"/api/boards/{slug}/items/archived?derived=true")).Body![0]!["state"]!);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Get($"/api/boards/{slug}/items?state=archived")).Status);
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-003", new { labels = "debt" });
+        Assert.Equal(["SB-003"], Ids((await Get($"/api/boards/{slug}/items?label=Debt")).Body));
+    }
+
+    // --- expiry ---
+
+    [Fact]
+    public async Task The_expiry_archives_backlog_items_untouched_for_more_than_14_days_and_spares_the_rest()
+    {
+        var old = Ago(TimeSpan.FromDays(14) + TimeSpan.FromHours(1));
+        var young = Ago(TimeSpan.FromDays(14) - TimeSpan.FromHours(1));
+        var slug = await Board(
+            $$"""
+            ,
+            { "id": "SB-010", "type": "issue", "title": "Old", "stage": "inbox", "updatedAt": "{{old}}" },
+            { "id": "SB-011", "type": "issue", "title": "Just under 14 days", "stage": "inbox", "updatedAt": "{{young}}" },
+            { "id": "SB-012", "type": "issue", "title": "Old, linked to a task", "stage": "inbox", "updatedAt": "{{old}}" },
+            { "id": "SB-013", "type": "issue", "title": "Old, named by an open task", "stage": "inbox", "updatedAt": "{{old}}" },
+            { "id": "SB-014", "type": "issue", "title": "Old, exploring", "stage": "inbox", "exploring": true, "updatedAt": "{{old}}" },
+            { "id": "SB-015", "type": "issue", "title": "Old, asked about", "stage": "inbox", "updatedAt": "{{old}}" },
+            { "id": "SB-016", "type": "issue", "title": "Old, done", "stage": "done", "updatedAt": "{{old}}" },
+            { "id": "TERM-001", "type": "term", "title": "Old term", "stage": "inbox", "updatedAt": "{{old}}" },
+            { "id": "DC-001", "type": "concern", "title": "Old concern", "stage": "inbox", "createdAt": "{{old}}" }
+            """
+        );
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-001/tasks/TASK-001", new { description = "Fixes SB-002 and SB-013." });
+        using (var scope = factory.Services.CreateScope())
+        {
+            // Link SB-012 and ask about SB-015 without touching updatedAt: the facts alone must spare them.
+            var db = scope.ServiceProvider.GetRequiredService<BoardDb>();
+            var board = db.Boards.Single(b => b.Slug == slug);
+            var sb012 = db.Records.Single(r => r.BoardId == board.Id && r.Key == "SB-012");
+            sb012.Fields = System.Text.Json.JsonDocument.Parse("""{"taskId":"TASK-001"}""");
+            var sb015 = db.Records.Single(r => r.BoardId == board.Id && r.Key == "SB-015");
+            db.Questions.Add(new Question { Id = Guid.NewGuid(), BoardId = board.Id, Key = "Q-001", RecordId = sb015.Id, Text = "?", CreatedAt = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+        }
+
+        var dry = (await Post($"/api/boards/{slug}/items/expire", new { dryRun = true })).Body!;
+        Assert.Equal(["DC-001", "SB-010"], Ids(dry["items"]));
+        Assert.True((bool)dry["dryRun"]!);
+        Assert.Equal(HttpStatusCode.OK, (await Get($"/api/boards/{slug}/items/SB-010")).Status);
+
+        var run = (await Post($"/api/boards/{slug}/items/expire")).Body!;
+        Assert.Equal(2, (int)run["archived"]!);
+        // Left in the backlog: SB-001, SB-003, SB-011, SB-014 (exploring), SB-015 (asked about).
+        Assert.Equal(5, (int)run["backlog"]!["count"]!);
+        Assert.Equal(HttpStatusCode.NotFound, (await Get($"/api/boards/{slug}/items/SB-010")).Status);
+        var live = Ids((await Get($"/api/boards/{slug}/items")).Body);
+        foreach (var kept in new[] { "SB-011", "SB-012", "SB-013", "SB-014", "SB-015", "SB-016", "TERM-001", "DD-001" }) Assert.Contains(kept, live);
+        Assert.Equal(0, (int)(await Post($"/api/boards/{slug}/items/expire")).Body!["archived"]!);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post($"/api/boards/{slug}/items/expire", new { days = 0 })).Status);
+    }
+
+    [Fact]
+    public async Task The_backlog_count_says_how_far_over_the_cap_it_is()
+    {
+        var extra = string.Concat(Enumerable.Range(20, 31).Select(n => $$""", { "id": "SB-{{n:D3}}", "type": "issue", "title": "x", "stage": "inbox" }"""));
+        var slug = await Board(extra);
+        var backlog = (await Get($"/api/boards/{slug}/needs")).Body!["backlog"]!;
+        // SB-001, SB-003 and the 31 new ones.
+        Assert.Equal((33, 3), ((int)backlog["count"]!, (int)backlog["over"]!));
+    }
+}

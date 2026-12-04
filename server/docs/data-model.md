@@ -15,6 +15,8 @@ erDiagram
   boards ||--o{ board_aliases : "old slugs"
   records ||--o{ records : "plan has tasks"
   records ||--o{ comments : has
+  records ||--o{ questions : "asked on"
+  boards ||--o{ captures : "triage heap"
   users ||--o{ tokens : has
 
   boards {
@@ -75,6 +77,36 @@ erDiagram
     text author
     text text
     timestamptz created_at
+  }
+  captures {
+    uuid id PK
+    uuid board_id FK
+    text key "CAP-001; unique in the board"
+    text text "the agent's own words"
+    text repo
+    text branch
+    text session "the session's label"
+    text plan_key
+    text task_key
+    text author "the token's user"
+    timestamptz created_at
+    timestamptz resolved_at "null while in the heap"
+    text resolved_by
+    text outcome "item, comment, task or drop"
+    text target_key "what it became or went to"
+    text reason "why it was dropped"
+  }
+  questions {
+    uuid id PK
+    uuid board_id FK
+    text key "Q-001; unique in the board"
+    uuid record_id FK "the record it is on"
+    text text
+    text author
+    timestamptz created_at
+    text answer "null while open"
+    text answered_by
+    timestamptz answered_at
   }
   users {
     uuid id PK
@@ -153,6 +185,42 @@ Users and tokens are not per board: a token writes to every board (DD-003, DD-02
   takes a board's slug, not an alias.
 - **Attachments are rows** (DD-018), and a board's own prompt templates are in `boards.config` as
   `templateFiles` (DD-017).
+
+## Triage, questions and derived states (DD-043)
+
+DD-043 makes the dashboard a director view over a board that triage keeps small. The server holds
+the facts; triage holds the rules (cli/triage/TRIAGE.md).
+
+- **A capture is not a record.** `captures` is a board's triage heap: an agent's finding in its
+  own words, with where it came from. No read of the board's records shows it, and it notifies no
+  dashboard event. Its key (`CAP-001`) comes from `id_counters`, as a record's does. Triage
+  resolves it once: `outcome` says what it became and `target_key` where it went (a new item, the
+  record a comment went on, a task or the plan that got a new task), or `reason` says why it was
+  dropped. A check keeps `resolved_at` and `outcome` together.
+- **A question is on one record** (any kind but a milestone), with its own key (`Q-001`). It stays
+  open until it is answered. The answer also goes on the record as a comment, or as a progress
+  note on a task, so the agent that asked reads it with `pm get`. A trigger notifies
+  `board_changes` as an update of the record when a question changes. Deleting a record deletes
+  its questions.
+- **Labels, exploring, the task link and next up are fields** (`records.fields`): `labels` (a
+  list of lowercase words), `exploring: true`, `taskId` (the key of a plan task, DD-012's rule
+  for references) and `nextUp: {reason, at}`. An item without them reads as in 0.x: an empty list,
+  false and null are not stored. So the 0.x read shapes, the export and the import keep working
+  with no change.
+- **States are derived, never stored** (`Boards/States.cs`). An item is `archived` (archived_at),
+  `done` (stage done), `active` (linked to an open task of an open plan) or `backlog`. Active
+  reads `taskId` first. For data from before the link it also takes an open task whose title,
+  description, steps or verification names the item's key, or an open plan in `related`, as the
+  dashboard's `activePlanOf` does. A plan is open unless its stage is done or closed; a task, unless
+  its status is done. Exploring is the flag, or the exploring stage of older data. An item needs
+  you while a question on it is open, or while it is urgent (priority urgent or critical) and open.
+  Reads add these fields only when asked (`?derived=true`).
+- **The backlog** counts items in the backlog state, of a type that expires: decisions and terms
+  (types with `sweep: false`) are never backlog work. The cap is 30. The server reports the count
+  and how far over it is; triage keeps it.
+- **The expiry archives** the backlog items that nobody touched (updatedAt, else createdAt) for
+  more than 14 days. Exploring items, items that need you and items with no time stay. It runs on
+  request (`POST items/expire`), not on a schedule.
 
 ## From 0.x
 

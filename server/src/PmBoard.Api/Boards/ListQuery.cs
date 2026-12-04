@@ -42,7 +42,7 @@ public sealed record ListQuery(bool Sort, int? Limit, string[]? Fields, IResult?
     private static ListQuery Refused(string message) => new(false, null, null, Write.Error(400, message));
 
     /// <summary>The rows (in key order) sorted, cut and shaped as the query asks.</summary>
-    public async Task<IResult> Answer(BoardDb db, HttpResponse res, List<Record> rows)
+    public async Task<IResult> Answer(BoardDb db, HttpResponse res, List<Record> rows, BoardFacts? derived = null)
     {
         if (Sort)
         {
@@ -55,6 +55,10 @@ public sealed record ListQuery(bool Sort, int? Limit, string[]? Fields, IResult?
             if (rows.Count > n) rows = rows[^n..];
         }
         var shaped = await ReadRoutes.Shape(db, rows);
+        if (derived is not null)
+        {
+            for (var i = 0; i < rows.Count; i++) derived.Decorate(shaped[i]!.AsObject(), rows[i]);
+        }
         if (Fields is { } keys)
         {
             foreach (var o in shaped.Select(x => x!.AsObject()))

@@ -15,6 +15,8 @@ public static class WriteRoutes
         g.MapPlanWrites();
         g.MapSprintWrites();
         g.MapContextRoutes();
+        g.MapTriageRoutes();
+        g.MapQuestionRoutes();
         app.MapFileRoutes(g);
     }
 }
