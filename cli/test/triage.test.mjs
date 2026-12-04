@@ -218,3 +218,11 @@ test('each outcome reads as one line', () => {
   assert.equal(formatExpire({ dryRun: false, days: 14, items: [], backlog: { count: 1, cap: 30, over: 0 } }), 'archived nothing: no backlog item is untouched for 14 days. Backlog 1/30.\n');
   assert.equal(formatApply({ resolved: [], heap: 2 }), 'Heap: 2 left.\n');
 });
+
+test('pm triage rules prints the rules with no board and no server', async () => {
+  const env = { ...process.env, PM_URL: 'http://127.0.0.1:9', XDG_CONFIG_HOME: mkdtempSync(join(tmpdir(), 'pm-test-')) };
+  const r = await new Promise((resolve) => execFile(process.execPath, [PM, 'triage', 'rules'], { env, cwd: tmpdir() }, (err, stdout) => resolve({ code: err ? err.code : 0, stdout })));
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /^# Triage\n/);
+  assert.match(r.stdout, /## The four outcomes/);
+});

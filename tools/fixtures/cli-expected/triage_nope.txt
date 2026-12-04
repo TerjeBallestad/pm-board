@@ -2,4 +2,4 @@ $ pm triage nope
 exit 2
 --- stdout
 --- stderr
-Usage: pm triage [resolve <CAP-id> --as ... | apply < results.json | expire [--dry-run]]
+Usage: pm triage [rules | resolve <CAP-id> --as ... | apply < results.json | expire [--dry-run]]

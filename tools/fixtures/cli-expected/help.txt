@@ -27,7 +27,7 @@ Write:
   archive <id> [<id> ...]           Move items to the archive
 
 Triage:
-  triage [resolve|apply|expire]     Turn the heap of captures into records (for the triage agent)
+  triage [<action>]                 Turn the heap of captures into records (for the triage agent)
 
 Plans and tasks:
   plan <id> [--json]                A plan's overview: one line per task, and the next task

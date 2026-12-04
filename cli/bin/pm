@@ -68,7 +68,9 @@ async function main() {
   }
   checkFlags(command);
   if (command.ownAliasHint) muteAliasHint();
-  if (command.board !== false) {
+  // `board` is false for a command that never needs one, or a function of the arguments.
+  const needsBoard = typeof command.board === 'function' ? command.board(positional) : command.board !== false;
+  if (needsBoard) {
     requireBoard();
     await loadConfig();
   }

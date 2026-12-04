@@ -9,6 +9,7 @@
   "files": [
     "bin/",
     "lib/",
+    "triage/",
     "README.md"
   ],
   "engines": {

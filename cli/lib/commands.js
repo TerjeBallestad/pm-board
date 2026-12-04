@@ -381,15 +381,18 @@ async function resolveFields() {
 
 const triage = {
   name: 'triage', write: true, group: 'Triage',
-  synopsis: 'triage [resolve|apply|expire]',
+  // The rules are a file in the package: no board, no server.
+  board: (pos) => pos[0] !== 'rules',
+  synopsis: 'triage [<action>]',
   usage: [
     'triage [--json]',
+    'triage rules',
     'triage resolve <CAP-id> --as item|comment|task|drop [...]',
     'triage apply < results.json',
     'triage expire [--dry-run] [--days N]',
   ],
   summary: 'Turn the heap of captures into records (for the triage agent)',
-  help: 'With no action: the heap in full, the open items and the recently archived ones in a line\neach, and the backlog against its cap of 30. The triage agent reads this, and its rules in\ncli/triage/TRIAGE.md.\n\nresolve: one capture to what it became.\n  --as item     a new item: --title, and --type, --priority, --labels, --body, --exploring,\n                --task (the body is the capture\'s text unless --body)\n  --as comment  a comment --on an item, design, plan or project; an archived item comes back\n  --as task     --on TASK-NNN: a progress note; --on PLAN-NNN --title T: a new task\n  --as drop     nothing, with a --reason\n  --text replaces the capture\'s text in a comment, note or new task.\napply: a whole run from JSON on stdin, applied whole or not at all:\n  {"resolve": [{"id": "CAP-001", "as": "item", "title": ..., "labels": [...]}, ...],\n   "nextUp": [{"id": "SB-042", "reason": "..."}]}\n  A nextUp id can be a capture of the run: the item it became. nextUp replaces next up.\nexpire: archives backlog items in no open plan task that nobody touched for 14 days.\n  Exploring items, items with an open question or urgent ones, decisions and terms stay.',
+  help: 'With no action: the heap in full, the open items and the recently archived ones in a line\neach, and the backlog against its cap of 30. The triage agent reads this.\n\nrules: the triage agent\'s rules and worked examples (DD-043). Give them to the agent first.\n\nresolve: one capture to what it became.\n  --as item     a new item: --title, and --type, --priority, --labels, --body, --exploring,\n                --task (the body is the capture\'s text unless --body)\n  --as comment  a comment --on an item, design, plan or project; an archived item comes back.\n                --on CAP-NNN: the record that capture became\n  --as task     --on TASK-NNN: a progress note; --on PLAN-NNN --title T: a new task\n  --as drop     nothing, with a --reason\n  --text replaces the capture\'s text in a comment, note or new task.\napply: a whole run from JSON on stdin, applied whole or not at all:\n  {"resolve": [{"id": "CAP-001", "as": "item", "title": ..., "labels": [...]}, ...],\n   "nextUp": [{"id": "SB-042", "reason": "..."}]}\n  A nextUp id can be a capture of the run: the item it became. nextUp replaces next up.\nexpire: archives backlog items in no open plan task that nobody touched for 14 days.\n  Exploring items, items with an open question or urgent ones, decisions and terms stay.',
   flags: [...RESOLVE_FLAGS, 'dry-run', 'days', 'json'],
   flagHelp: [
     ['--as OUTCOME', 'resolve: item, comment, task or drop'],
@@ -402,6 +405,7 @@ const triage = {
     ['--days N', 'expire: untouched for more than N days (default 14)'],
   ],
   examples: [
+    'pm triage rules',
     'pm triage',
     'pm triage resolve CAP-004 --as item --title "Save button stays grey in dark mode" --labels bug --priority normal',
     'pm triage resolve CAP-005 --as comment --on SB-031',
@@ -414,6 +418,11 @@ const triage = {
     if (!action) {
       const t = await api('GET', '/api/triage', undefined, { silent: true });
       process.stdout.write(flags.json === 'true' ? JSON.stringify(t, null, 2) + '\n' : formatTriage(t));
+      return;
+    }
+    if (action === 'rules') {
+      // The triage agent's rules ship with pm, so a triage subagent in any repo can read them.
+      process.stdout.write(readFileSync(join(PACKAGE_DIR, 'triage', 'TRIAGE.md'), 'utf-8'));
       return;
     }
     if (action === 'resolve') {
@@ -446,7 +455,7 @@ const triage = {
       printWrite(e, formatExpire(e).trimEnd());
       return;
     }
-    usageError('Usage: pm triage [resolve <CAP-id> --as ... | apply < results.json | expire [--dry-run]]');
+    usageError('Usage: pm triage [rules | resolve <CAP-id> --as ... | apply < results.json | expire [--dry-run]]');
   },
 };
 
