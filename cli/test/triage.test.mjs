@@ -83,6 +83,10 @@ test('pm capture takes unquoted words as one text, and --as over the environment
   const body = last('POST /api/boards/t/captures').body;
   assert.equal(body.text, 'the cache is cold');
   assert.equal(body.session, 'me');
+  // An @ among several words is text, not a file to read.
+  const at = await pm(['capture', '@terje', 'said', 'the', 'build', 'is', 'red'], { cwd: tmpdir() });
+  assert.equal(at.code, 0, at.stderr);
+  assert.equal(last('POST /api/boards/t/captures').body.text, '@terje said the build is red');
 });
 
 test('pm capture with no text is a usage error and sends nothing', async () => {
@@ -116,6 +120,9 @@ test('pm triage resolve maps its flags to the resolve fields', async () => {
     as: 'item', title: 'Grey button', priority: 'normal', labels: ['bug', 'polish'], exploring: true, taskId: 'TASK-001',
   });
   assert.equal((await pm(['triage', 'resolve', 'CAP-001'])).code, 2);
+  // A word that is not true or false goes as text, for the server to refuse.
+  await pm(['triage', 'resolve', 'CAP-001', '--as', 'item', '--title', 'T', '--exploring', 'yes']);
+  assert.equal(last('POST /api/boards/t/captures/CAP-001/resolve').body.exploring, 'yes');
 });
 
 test('pm triage apply sends the run from stdin, and refuses JSON that does not parse', async () => {

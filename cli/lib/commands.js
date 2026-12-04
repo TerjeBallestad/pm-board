@@ -312,8 +312,10 @@ const capture = {
   examples: ['pm capture "Settings page: the save button stays grey after an edit in dark mode"', 'pm capture "Old boards need a migration for the new labels field" --task TASK-043'],
   async run() {
     if (!positional.length) usageError('Usage: pm capture "text"');
-    // Unquoted words are one text: `pm capture the cache is cold` works too.
-    const text = String(await expandFileArg(positional.join(' '), 'text') || '').trim();
+    // Unquoted words are one text: `pm capture the cache is cold` works too. Only a lone argument
+    // reads a file (@file.md) or stdin (-), so "@terje said ..." in words stays text.
+    const joined = positional.join(' ');
+    const text = String((positional.length === 1 ? await expandFileArg(joined, 'text') : joined) || '').trim();
     if (!text) usageError('Usage: pm capture "text": the text is empty');
     const c = await api('POST', '/api/captures', captureBody(text, { flags }), { silent: true });
     printWrite(c, `captured ${c.id}`);
@@ -373,7 +375,8 @@ async function resolveFields() {
     const v = ['body', 'text'].includes(f) ? await expandFileArg(flags[f], f) : flags[f];
     if (f === 'task') b.taskId = v;
     else if (f === 'labels') b.labels = v === '' ? [] : v.split(',');
-    else if (f === 'exploring') b.exploring = v === 'true';
+    // Anything but true or false goes as text, so the server refuses it.
+    else if (f === 'exploring') b.exploring = v === 'true' ? true : v === 'false' ? false : v;
     else b[f] = v;
   }
   return b;
@@ -392,7 +395,7 @@ const triage = {
     'triage expire [--dry-run] [--days N]',
   ],
   summary: 'Turn the heap of captures into records (for the triage agent)',
-  help: 'With no action: the heap in full, the open items and the recently archived ones in a line\neach, and the backlog against its cap of 30. The triage agent reads this.\n\nrules: the triage agent\'s rules and worked examples (DD-043). Give them to the agent first.\n\nresolve: one capture to what it became.\n  --as item     a new item: --title, and --type, --priority, --labels, --body, --exploring,\n                --task (the body is the capture\'s text unless --body)\n  --as comment  a comment --on an item, design, plan or project; an archived item comes back.\n                --on CAP-NNN: the record that capture became\n  --as task     --on TASK-NNN: a progress note; --on PLAN-NNN --title T: a new task\n  --as drop     nothing, with a --reason\n  --text replaces the capture\'s text in a comment, note or new task.\napply: a whole run from JSON on stdin, applied whole or not at all:\n  {"resolve": [{"id": "CAP-001", "as": "item", "title": ..., "labels": [...]}, ...],\n   "nextUp": [{"id": "SB-042", "reason": "..."}]}\n  A nextUp id can be a capture of the run: the item it became. nextUp replaces next up.\nexpire: archives backlog items in no open plan task that nobody touched for 14 days.\n  Exploring items, items with an open question or urgent ones, decisions and terms stay.',
+  help: 'With no action: the heap in full, the open items and the recently archived ones in a line\neach, and the backlog against its cap of 30. The triage agent reads this.\n\nrules: the triage agent\'s rules and worked examples (DD-043). Give them to the agent first.\n\nresolve: one capture to what it became.\n  --as item     a new item: --title, and --type, --priority, --labels, --body, --exploring,\n                --task (the body is the capture\'s text unless --body)\n  --as comment  a comment --on an item, design, plan or project; an archived item comes back.\n                --on CAP-NNN: the record that capture became\n  --as task     --on TASK-NNN: a progress note; --on PLAN-NNN --title T: a new task\n  --as drop     nothing, with a --reason\n  --text replaces the capture\'s text in a comment, note or new task.\napply: a whole run from JSON on stdin, applied whole or not at all:\n  {"resolve": [{"id": "CAP-001", "as": "item", "title": ..., "labels": [...]}, ...],\n   "nextUp": [{"id": "SB-042", "reason": "..."}]}\n  A nextUp id can be a capture of the run: the item it became. nextUp replaces next up.\nexpire: archives backlog items in no open plan task that nobody touched for 14 days.\n  Exploring items, items with an open question or urgent ones, next up, decisions and terms stay.',
   flags: [...RESOLVE_FLAGS, 'dry-run', 'days', 'json'],
   flagHelp: [
     ['--as OUTCOME', 'resolve: item, comment, task or drop'],

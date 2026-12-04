@@ -11,13 +11,14 @@ no plan. **Next up** is the 3 to 5 items Terje should look at first today.
 ## Steps
 
 1. `pm triage expire`. It archives backlog items that nobody touched for 14 days. It spares
-   items in a plan, exploring items, items that wait for Terje, decisions and terms.
+   items in a plan, exploring items, items that wait for Terje, next up, decisions and terms.
 2. `pm triage`. It prints the heap (each capture in full), the open items, the items archived in
    the last 60 days, next up and the backlog count. Read all of it once.
 3. Decide each capture's outcome (below). Write one JSON run and apply it:
    `pm triage apply < run.json`. The run applies whole or not at all. If pm refuses it, the
    error names the entry: fix that entry and apply the whole run again.
-4. If the backlog is over 30, bring it to 30 or under (see Backlog).
+4. `pm needs` prints the backlog count after the run. If it is over 30, bring it to 30 or under
+   (see Backlog).
 5. Answer the planning session in 15 lines or fewer: how many captures became what, the new
    items (id and title), anything urgent, next up with reasons, and the backlog count.
 
@@ -172,5 +173,5 @@ Terje must rule on it before it can join a plan: label grill, exploring.
 { "id": "CAP-015", "as": "drop", "reason": "made in error" }
 ```
 
-CAP-014 also goes first in next up, and in your answer: "urgent: SB-170, a personal instance is
-open on the LAN".
+CAP-014 also goes first in next up (`{ "id": "CAP-014", "reason": "..." }`), and in your answer,
+with the id the apply printed for it: "urgent: SB-NNN, a personal instance is open on the LAN".
