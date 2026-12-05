@@ -215,15 +215,18 @@ const VERB_LABEL: Record<string, string> = { 'commented on': 'Commented', progre
 
 /** Linear's group header: a raised band, its mark, its name, a grey count. A button that folds the
  *  group. BOB GAP: Bob's SectionLabel is a plain label with no band and no fold. */
-export function GroupHeader({ name, count, mark, open = true, onToggle, className }: { name: string; count: number; mark?: ReactNode; open?: boolean; onToggle?: () => void; className?: string }) {
+export function GroupHeader({ name, count, mark, id, extra, open = true, onToggle, className }: { name: string; count?: number; mark?: ReactNode; id?: string; extra?: ReactNode; open?: boolean; onToggle?: () => void; className?: string }) {
   return (
     <button type="button" className={cx('pm-group', className)} aria-expanded={open} onClick={onToggle} data-group={name}>
       <span className={cx('pm-group-fold inline-flex text-muted', !open && 'pm-group-folded')}>
         <Icon icon={ChevronDown} />
       </span>
       {mark}
-      <span className="pm-group-name text-item text-primary">{name}</span>
-      <span className="pm-group-count text-body text-muted">{count}</span>
+      {/* A record's group (a project) names it by its key first, as a row does. */}
+      {id && <span className="pm-group-id shrink-0 font-mono text-id text-muted">{id}</span>}
+      <span className="pm-group-name truncate text-item text-primary">{name}</span>
+      {count !== undefined && <span className="pm-group-count text-body text-muted">{count}</span>}
+      {extra && <span className="pm-group-extra ml-auto flex shrink-0 items-center gap-2">{extra}</span>}
     </button>
   );
 }

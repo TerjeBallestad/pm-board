@@ -147,3 +147,12 @@
 /* The row's chips do not shrink (Bob's row meta keeps its width), so on a narrow list the task
    chip is narrower, and the title keeps its room. */
 @container (max-width: 760px) { .pm-chip-slot { max-width: 150px; } }
+/* A project inside Projects: a lighter header with no band, its key, name, progress and board.
+   The board chip lines up with the rows' board chips: the rows end in a 32px age, 8px after. */
+.pm-subgroup { margin-top: 4px; }
+.pm-group-section + .pm-group-section.pm-subgroup { margin-top: 4px; }
+.pm-subgroup > .pm-group { height: 32px; background: transparent; }
+.pm-subgroup > .pm-group:hover { background: var(--bg-panel-hover); }
+.pm-group-extra { margin-right: 40px; }
+/* "N more": quiet, its text where the rows' ids start (12px padding, 14px priority, 8px gap). */
+.pm-more-row { padding-left: 34px; }

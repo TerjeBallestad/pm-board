@@ -1,18 +1,19 @@
 // The director view (DD-043, TASK-045): pm's home, one page across every board. It helps Terje
-// choose his next working session. From the top: needs you, active plans, next up, exploring, and
-// done recently (folded). Search by id or word sits in the top bar and reaches every board, its
+// choose his next working session. From the top: the date and a summary line, needs you, projects,
+// in progress, next up, exploring, and done (folded). Section titles name what they hold. Search by id or word sits in the top bar and reaches every board, its
 // backlog and its archive; the backlog and the archive are no sections of their own.
 //
 // Rows are TASK-042's rows (RowParts' BoardRecordRow) with the board as a chip. Opening a row goes
 // to that record on its board.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Icon, NavRow, SearchInput, StatusDot, Tooltip } from '@terjeballestad/bob';
-import { ArrowRight, Flag, Layers } from 'lucide-react';
-import { api, type BoardSummary, type Item, type Needs, type Plan, type Task } from '../api';
+import { Icon, ListRow, NavRow, SearchInput, StatusDot, Tooltip } from '@terjeballestad/bob';
+import { ArrowRight, Layers, ListChecks } from 'lucide-react';
+import { api, type BoardSummary, type Item, type Needs, type Plan, type Sprint, type Task } from '../api';
 import { NavItem } from '../components/Frame';
-import { boardChip, BoardRecordRow, RowChip } from '../components/RowParts';
-import { cx, emptyInline, monoDim } from '../classes';
-import { displayTitle, isResolvedStage, isTicket, issueGroup, type Board } from '../model';
+import { boardChip, BoardRecordRow, PriorityIcon, RowChip } from '../components/RowParts';
+import { isClaimLive } from '../components/status';
+import { cx, emptyInline, hoverRow, monoDim, plainButton } from '../classes';
+import { displayTitle, isResolvedStage, isTicket, issueGroup, taskProgress, type Board } from '../model';
 import { navigate } from '../router';
 import { shortTime } from '../time';
 import { loadBoard } from '../useBoard';
@@ -89,11 +90,14 @@ interface Row {
   title?: ReactNode;
   chips?: ReactNode[];
   done?: boolean;
+  /** A plan task in progress: a task is no record, so it has a row of its own (TaskRow). */
+  task?: { plan: Plan; task: Task };
 }
 
 const boardName = (b: Board) => b.config.name || b.slug;
 
 function DirectorRow({ row }: { row: Row }) {
+  if (row.task) return <TaskRow row={row} plan={row.task.plan} task={row.task.task} />;
   return (
     <BoardRecordRow
       board={row.board}
@@ -108,10 +112,30 @@ function DirectorRow({ row }: { row: Row }) {
   );
 }
 
-// ---------- Active plans ----------
+/** The title, then grey secondary text (a question, triage's reason); the text in full on hover. */
+function withSecondary(title: string, text: string) {
+  return (
+    <Tooltip label={text} delay="rail">
+      <span className="pm-row-hint">
+        {title}
+        <span className="pm-row-reason text-body text-muted">{text}</span>
+      </span>
+    </Tooltip>
+  );
+}
+
+const reason = (word: string, tone: 'orange' | 'danger') => (
+  <RowChip key="reason" kind="reason" rank={1} tone={tone}>
+    {word}
+  </RowChip>
+);
+
+// ---------- Plans and tasks ----------
 
 /** "Task 4: the director view" is "the director view": the id already says which task. */
 const shortTask = (t: Task) => (t.title || t.id).replace(/^Task\s+\d+\s*:\s*/i, '');
+
+const newestNote = (t: Task) => (t.progressNotes || []).filter((n) => n.timestamp).sort((a, b) => newest(a.timestamp, b.timestamp))[0];
 
 /** When a plan last moved: its newest progress note or comment, or else its last change. */
 function lastMove(p: Plan): string | undefined {
@@ -119,15 +143,12 @@ function lastMove(p: Plan): string | undefined {
   return times.sort(newest)[0] ?? p.updatedAt;
 }
 
-/** The chip for a task: its id and short title. In progress, it is the claim: someone is on it. */
-function taskChip(t: Task, kind: 'next' | 'claim') {
-  const claimed = t.status === 'in_progress';
-  const note = (t.progressNotes || []).filter((n) => n.timestamp).sort((a, b) => newest(a.timestamp, b.timestamp))[0];
-  const hint = claimed ? `In progress${note ? `. Last note: ${note.text}` : ''}` : 'Next task';
+/** The plan's next task: its id and short title. Who is on it is the In progress section's. */
+function nextTaskChip(t: Task) {
   return (
-    <Tooltip key={`${kind}:${t.id}`} label={hint} delay="rail">
+    <Tooltip key={`next:${t.id}`} label="Next task" delay="rail">
       <span className="pm-chip-slot inline-flex min-w-0">
-        <RowChip kind={kind} rank={1} tone={claimed ? 'claim' : undefined} icon={claimed ? Flag : ArrowRight}>
+        <RowChip kind="next" rank={1} icon={ArrowRight}>
           <span className="font-mono">{t.id}</span> {shortTask(t)}
         </RowChip>
       </span>
@@ -136,18 +157,64 @@ function taskChip(t: Task, kind: 'next' | 'claim') {
 }
 
 function planRow(b: Board, p: Plan): Row {
-  const tasks = p.tasks || [];
-  const next = tasks.find((t) => t.status !== 'done');
-  // A task in progress that is not the next one is a claim of its own.
-  const claims = tasks.filter((t) => t.status === 'in_progress' && t !== next);
-  return {
-    key: `${b.slug}:${p.id}`,
-    board: b,
-    id: p.id,
-    when: lastMove(p),
-    href: hrefFor(b.slug, 'plan', p),
-    chips: [...(next ? [taskChip(next, 'next')] : []), ...claims.map((t) => taskChip(t, 'claim'))],
-  };
+  const next = (p.tasks || []).find((t) => t.status !== 'done');
+  return { key: `${b.slug}:${p.id}`, board: b, id: p.id, when: lastMove(p), href: hrefFor(b.slug, 'plan', p), chips: next ? [nextTaskChip(next)] : [] };
+}
+
+/** A plan task in progress: the live shape, its id and title, its plan, and its newest note's age. */
+function TaskRow({ row, plan, task }: { row: Row; plan: Plan; task: Task }) {
+  const note = newestNote(task);
+  return (
+    <ListRow
+      status={<PriorityIcon priority={null} />}
+      id={
+        <span className="pm-row-idstatus">
+          <span className="pm-row-key">{task.id}</span>
+          <StatusDot shape="live" label="In progress" className="pm-status" />
+        </span>
+      }
+      title={hinted(shortTask(task), note ? `Last note: ${note.text}` : '')}
+      meta={
+        <span className="pm-row-chips">
+          <RowChip kind="plan" rank={1} icon={ListChecks} iconLabel="In plan" mono>
+            {plan.id}
+          </RowChip>
+          {boardChip(boardName(row.board))}
+        </span>
+      }
+      age={shortTime(row.when)}
+      onClick={() => navigate(row.href)}
+    />
+  );
+}
+
+/** A project with open plans, or the open plans of no project (sprint null). */
+interface ProjectGroup {
+  key: string;
+  board: Board;
+  sprint: Sprint | null;
+  plans: Row[];
+  done: number;
+  total: number;
+  when?: string;
+}
+
+/** The newest `cap` rows, then a quiet "N more" row that shows the rest in place. */
+function Capped({ rows, cap = 5 }: { rows: Row[]; cap?: number }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.slice(0, cap);
+  return (
+    <>
+      {shown.map((r) => (
+        <DirectorRow key={r.key} row={r} />
+      ))}
+      {!all && rows.length > cap && (
+        <button type="button" className={cx(plainButton, hoverRow, 'pm-more-row flex min-h-(--row-h) w-full items-center text-body text-muted hover:text-primary')} onClick={() => setAll(true)}>
+          {`${rows.length - cap} more`}
+        </button>
+      )}
+    </>
+  );
 }
 
 // ---------- Search ----------
@@ -219,13 +286,23 @@ export function DirectorView() {
 
   const sections = useMemo(() => {
     const now = Date.now();
+    // "Since yesterday" starts at midnight before yesterday, local time.
+    const since = new Date();
+    since.setDate(since.getDate() - 1);
+    since.setHours(0, 0, 0, 0);
     const needs: Row[] = [];
-    const plans: Row[] = [];
+    const projects: ProjectGroup[] = [];
+    const inProgress: Row[] = [];
     const nextUp: Row[] = [];
     const exploring: Row[] = [];
-    const recent: Row[] = [];
+    const doneDay: Row[] = [];
+    const doneWeek: Row[] = [];
+    let tasksFinished = 0;
+    let itemsDone = 0;
     for (const { board: b, needs: n } of ready) {
       const item = (id: string) => b.items.find((i) => i.id === id);
+      // Needs you holds what the board says waits on Terje: pm ask questions and urgent items.
+      // Later, triage curates this list; today it is every question and urgent item, newest first.
       for (const qn of n.questions) {
         needs.push({
           key: `${b.slug}:${qn.id}`,
@@ -233,73 +310,92 @@ export function DirectorView() {
           id: qn.on,
           when: qn.createdAt,
           href: `/${b.slug}/inbox?open=${encodeURIComponent(qn.on)}`,
-          // The question is the title; the record it is on is the id, and its title is on hover.
-          title: hinted(qn.text, `${qn.id} on ${qn.on}: ${qn.onTitle ?? ''}${qn.author ? `. Asked by ${qn.author}` : ''}`),
-          chips: [
-            <RowChip key="question" kind="reason" rank={1} tone="orange">
-              Question
-            </RowChip>,
-          ],
+          title: withSecondary(qn.onTitle ?? qn.on, qn.text),
+          chips: [reason('Question', 'orange')],
         });
       }
       for (const u of n.urgent) {
         const i = item(u.id);
-        needs.push({ key: `${b.slug}:${u.id}`, board: b, id: u.id, when: i?.createdAt ?? u.updatedAt, href: hrefFor(b.slug, 'item', i ?? u) });
+        needs.push({ key: `${b.slug}:${u.id}`, board: b, id: u.id, when: i?.createdAt ?? u.updatedAt, href: hrefFor(b.slug, 'item', i ?? u), chips: [reason('Urgent', 'danger')] });
       }
-      for (const p of b.plans) if (!isResolvedStage(p.stage)) plans.push(planRow(b, p));
+      // Projects: each open project with an open plan, then the open plans of no open project.
+      const open = b.plans.filter((p) => !isResolvedStage(p.stage));
+      const bySprint = new Map<string, Plan[]>();
+      for (const p of open) {
+        const s = p.sprintId ? b.sprints.find((x) => x.id === p.sprintId) : null;
+        const key = s && s.status !== 'completed' ? s.id : '';
+        bySprint.set(key, [...(bySprint.get(key) ?? []), p]);
+      }
+      for (const [sid, ps] of bySprint) {
+        const rows = ps.map((p) => planRow(b, p)).sort((x, y) => newest(x.when, y.when));
+        const prog = ps.map(taskProgress).reduce((a, x) => ({ done: a.done + x.done, total: a.total + x.total }), { done: 0, total: 0 });
+        projects.push({ key: `${b.slug}:${sid || 'none'}`, board: b, sprint: sid ? b.sprints.find((x) => x.id === sid)! : null, plans: rows, ...prog, when: rows[0]?.when });
+      }
+      // In progress: live claims, and the tasks of open plans that are in progress.
+      for (const i of b.items) {
+        if (!isResolvedStage(i.stage) && isClaimLive(i, b.config.claimTtlHours))
+          inProgress.push({ key: `${b.slug}:${i.id}:claim`, board: b, id: i.id, when: i.assignedAt ?? undefined, href: hrefFor(b.slug, 'item', i) });
+      }
+      for (const p of open) {
+        for (const t of p.tasks || []) {
+          if (t.status === 'in_progress') inProgress.push({ key: `${b.slug}:${p.id}:${t.id}`, board: b, id: t.id, when: newestNote(t)?.timestamp ?? p.updatedAt, href: hrefFor(b.slug, 'plan', p), task: { plan: p, task: t } });
+        }
+      }
       for (const x of n.nextUp) {
         const i = item(x.id);
-        nextUp.push({
-          key: `${b.slug}:${x.id}`,
-          board: b,
-          id: x.id,
-          when: i?.createdAt,
-          href: hrefFor(b.slug, 'item', i ?? x),
-          // Triage's reason is secondary text after the title, and in full on hover.
-          title: x.reason ? (
-            <Tooltip label={x.reason} delay="rail">
-              <span className="pm-row-hint">
-                {i ? displayTitle(i) : x.title}
-                <span className="pm-row-reason text-body text-muted">{x.reason}</span>
-              </span>
-            </Tooltip>
-          ) : undefined,
-        });
+        // Triage's reason is secondary text after the title, and in full on hover.
+        nextUp.push({ key: `${b.slug}:${x.id}`, board: b, id: x.id, when: i?.createdAt, href: hrefFor(b.slug, 'item', i ?? x), title: x.reason ? withSecondary(i ? displayTitle(i) : x.title, x.reason) : undefined });
       }
       const urgent = new Set(n.urgent.map((u) => u.id));
       for (const i of b.items) {
         if (!isTicket(i, b.config) || isResolvedStage(i.stage) || urgent.has(i.id)) continue;
         if (issueGroup(b, i) === 'exploring') exploring.push({ key: `${b.slug}:${i.id}`, board: b, id: i.id, when: i.createdAt, href: hrefFor(b.slug, 'item', i) });
       }
-      for (const i of b.items) {
-        if (isResolvedStage(i.stage) && i.doneAt && now - Date.parse(i.doneAt) < WEEK)
-          recent.push({ key: `${b.slug}:${i.id}`, board: b, id: i.id, when: i.doneAt, href: hrefFor(b.slug, 'item', i), done: true });
-      }
-      // A plan keeps no date for its close; its last change stands in.
-      for (const p of b.plans) {
-        if (isResolvedStage(p.stage) && p.updatedAt && now - Date.parse(p.updatedAt) < WEEK)
-          recent.push({ key: `${b.slug}:${p.id}`, board: b, id: p.id, when: p.updatedAt, href: hrefFor(b.slug, 'plan', p), done: true });
-      }
+      // Done: items by doneAt, and plans done (not closed) by their last change, as a plan keeps no
+      // date for its close. A closed record was not done: the DD-043 migration closed old plans.
+      const done = (when: string, row: Row) => {
+        const t = Date.parse(when);
+        if (t >= since.getTime()) doneDay.push(row);
+        if (now - t < WEEK) doneWeek.push(row);
+      };
+      for (const i of b.items) if (i.stage === 'done' && i.doneAt && Date.parse(i.doneAt) >= since.getTime()) itemsDone++;
+      for (const i of b.items) if (i.stage === 'done' && i.doneAt) done(i.doneAt, { key: `${b.slug}:${i.id}`, board: b, id: i.id, when: i.doneAt, href: hrefFor(b.slug, 'item', i), done: true });
+      for (const p of b.plans) if (p.stage === 'done' && p.updatedAt) done(p.updatedAt, { key: `${b.slug}:${p.id}`, board: b, id: p.id, when: p.updatedAt, href: hrefFor(b.slug, 'plan', p), done: true });
+      // A task keeps no date for its finish: its newest progress note stands in.
+      for (const p of b.plans) for (const t of p.tasks || []) if (t.status === 'done' && (newestNote(t)?.timestamp ?? '') >= since.toISOString()) tasksFinished++;
     }
     const sort = (rows: Row[]) => rows.sort((x, y) => newest(x.when, y.when));
-    // Next up keeps triage's order within a board.
-    return { needs: sort(needs), plans: sort(plans), nextUp, exploring: sort(exploring), recent: sort(recent) };
+    // Done since yesterday, or this week when nothing is done since yesterday.
+    const today = doneDay.length > 0;
+    return {
+      needs: sort(needs),
+      projects: projects.sort((x, y) => (x.sprint ? 0 : 1) - (y.sprint ? 0 : 1) || newest(x.when, y.when)),
+      inProgress: sort(inProgress),
+      nextUp,
+      exploring: sort(exploring),
+      done: sort(today ? doneDay : doneWeek),
+      doneTitle: today ? 'Done since yesterday' : 'Done this week',
+      itemsDone,
+      tasksFinished,
+    };
   }, [ready]);
 
   const query = q.trim();
   const found = useMemo(() => (query ? searchRows(ready.map((x) => x.board), archives, query) : null), [query, ready, archives]);
-  const all = found ? [...found.open, ...found.done, ...found.archived] : [...sections.needs, ...sections.plans, ...sections.nextUp, ...sections.exploring, ...sections.recent];
+  const all = found
+    ? [...found.open, ...found.done, ...found.archived]
+    : [...sections.needs, ...sections.projects.flatMap((p) => p.plans), ...sections.inProgress, ...sections.nextUp, ...sections.exploring, ...sections.done];
 
   const rows = (rs: Row[]) => rs.map((r) => <DirectorRow key={r.key} row={r} />);
   const line = (text: string) => <div className={emptyInline}>{text}</div>;
+  const date = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 
   return (
     <div className="pm-app surface-app" data-load-ms={loadMs ?? undefined}>
       <BoardsSidebar boards={boards} />
       <main tabIndex={-1} className="pm-panel surface-panel outline-none my-(--panel-inset) mr-(--panel-inset) flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-(--bg-card)">
         <header className="pm-topbar flex h-(--topbar-h) shrink-0 items-center gap-3 border-b border-(--bg-card) px-4">
-          <span className="truncate text-heading">Director view</span>
-          {boards && <span className="pm-topbar-sub whitespace-nowrap text-body text-muted">{`${boards.length} boards`}</span>}
+          <span className="pm-date truncate text-heading">{date}</span>
           <div className="ml-auto flex items-center gap-2.5">
             {/* The shortcut shows on hover only (SB-041). */}
             <Tooltip label="Search every board, its backlog and archive" keys={['⌘', 'K']} placement="bottom" delay="rail">
@@ -313,6 +409,7 @@ export function DirectorView() {
           {error && <div className="p-10 text-danger">Could not load the boards: {error}</div>}
           {!boards && !error && line('Loading every board…')}
           {boards?.filter((x) => x.error).map((x) => <div key={x.summary.slug} className="px-1 py-2 text-body text-danger">{`Could not load ${x.summary.name}: ${x.error}`}</div>)}
+          {boards && !found && <p className="pm-summary mb-4 px-1 text-base text-secondary">{summaryLine(sections)}</p>}
           {boards && (
             <div className={cx(list, 'pm-director')} style={idWidth(all.map((r) => r.id))}>
               {found ? (
@@ -329,20 +426,41 @@ export function DirectorView() {
                 </>
               ) : (
                 <>
-                  <Group name="Needs you" count={sections.needs.length} mark={<StatusDot state="solid" color="var(--text-orange)" size={7} square className="pm-group-mark" />} empty={line('Nothing waits for you.')}>
-                    {rows(sections.needs)}
+                  <Group name="Needs you" count={sections.needs.length} mark={<StatusDot state="solid" color="var(--text-orange)" size={7} square className="pm-group-mark" />} empty={line('Nothing needs you.')}>
+                    <Capped rows={sections.needs} />
                   </Group>
-                  <Group name="Active plans" count={sections.plans.length} mark={groupMark('ring', 0.5)} empty={line('No plan is open.')}>
-                    {rows(sections.plans)}
+                  <Group name="Projects" count={sections.projects.length} mark={groupMark('ring', 0.5)} empty={line('No project has an open plan.')}>
+                    {sections.projects.map((g) => (
+                      <Group
+                        key={g.key}
+                        className="pm-subgroup"
+                        id={g.sprint?.id}
+                        name={g.sprint ? g.sprint.name || g.sprint.id : 'No project'}
+                        count={g.plans.length}
+                        hideCount
+                        mark={<StatusDot shape="ring" progress={g.total ? g.done / g.total : 0} label={`${g.done} of ${g.total} tasks done`} className="pm-group-mark" />}
+                        extra={
+                          <>
+                            <span className={monoDim}>{`${g.done}/${g.total}`}</span>
+                            {boardChip(boardName(g.board))}
+                          </>
+                        }
+                      >
+                        {rows(g.plans)}
+                      </Group>
+                    ))}
                   </Group>
-                  <Group name="Next up" count={sections.nextUp.length} mark={<Icon icon={ArrowRight} className="pm-group-mark text-muted" />} empty={line('Triage has picked nothing.')}>
+                  <Group name="In progress" count={sections.inProgress.length} mark={<StatusDot shape="live" className="pm-group-mark" />} empty={line('Nothing in progress.')}>
+                    {rows(sections.inProgress)}
+                  </Group>
+                  <Group name="Next up" count={sections.nextUp.length} mark={<Icon icon={ArrowRight} className="pm-group-mark text-muted" />} empty={line('Nothing is next up.')}>
                     {rows(sections.nextUp)}
                   </Group>
                   <Group name="Exploring" count={sections.exploring.length} mark={groupMark('ring', 0)} empty={line('Nothing to explore.')}>
-                    {rows(sections.exploring)}
+                    <Capped rows={sections.exploring} />
                   </Group>
-                  <Group name="Done recently" count={sections.recent.length} mark={groupMark('done')} defaultOpen={false} empty={line('Nothing done in the last 7 days.')}>
-                    {rows(sections.recent)}
+                  <Group name={sections.doneTitle} count={sections.done.length} mark={groupMark('done')} defaultOpen={false} empty={line('Nothing done this week.')}>
+                    {rows(sections.done)}
                   </Group>
                 </>
               )}
@@ -352,6 +470,20 @@ export function DirectorView() {
       </main>
     </div>
   );
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** One line from real counts: what needs Terje, what is next, what got done. */
+function summaryLine(s: { needs: Row[]; nextUp: Row[]; inProgress: Row[]; tasksFinished: number; itemsDone: number }) {
+  const parts = [
+    s.needs.length ? `${count(s.needs.length, 'needs', 'need')} you.` : 'Nothing needs you.',
+    s.nextUp.length ? `${s.nextUp.length} ${s.nextUp.length === 1 ? 'is' : 'are'} next up.` : '',
+    s.inProgress.length ? `${s.inProgress.length} ${s.inProgress.length === 1 ? 'is' : 'are'} in progress.` : '',
+  ];
+  const done = [s.tasksFinished ? count(s.tasksFinished, 'task', 'tasks') : '', s.itemsDone ? count(s.itemsDone, 'item', 'items') : ''].filter(Boolean);
+  if (done.length) parts.push(`${done.join(' and ')} done since yesterday.`);
+  return parts.filter(Boolean).join(' ');
 }
 
 /** The sidebar on pm's home: the boards, each a row that opens it, with its backlog against the cap

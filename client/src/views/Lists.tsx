@@ -36,12 +36,12 @@ const groupLabel = 'mt-5.5 mb-2 text-label text-muted';
  * A group of rows under Linear's header band (Terje, 4 Dec): its mark, name and count. The header
  * folds the group. An empty group does not show, unless `empty` says what to show instead.
  */
-export function Group({ name, count, mark, empty, className, defaultOpen = true, children }: { name: string; count: number; mark?: React.ReactNode; empty?: React.ReactNode; className?: string; defaultOpen?: boolean; children: React.ReactNode }) {
+export function Group({ name, count, mark, empty, className, defaultOpen = true, id, extra, hideCount, children }: { name: string; count: number; mark?: React.ReactNode; empty?: React.ReactNode; className?: string; defaultOpen?: boolean; id?: string; extra?: React.ReactNode; hideCount?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
   if (!count && !empty) return null;
   return (
     <section className={cx('pm-group-section', className)}>
-      <GroupHeader name={name} count={count} mark={mark} open={open} onToggle={() => setOpen(!open)} />
+      <GroupHeader name={name} count={hideCount ? undefined : count} mark={mark} id={id} extra={extra} open={open} onToggle={() => setOpen(!open)} />
       {open && (count ? children : empty)}
     </section>
   );
