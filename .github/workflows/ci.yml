@@ -124,6 +124,10 @@ jobs:
       - run: node tools/compare-export.mjs
         env:
           PMB_PG: postgres://pm_board:pm_board@localhost:5432/pm_board
+      # The one-time DD-043 migration: a fixture board with every case, applied twice.
+      - run: node --test tools/migrate-dd043.test.mjs
+        env:
+          PMB_PG: postgres://pm_board:pm_board@localhost:5432/pm_board
 
   image:
     needs: [server, client, e2e, golden-write]

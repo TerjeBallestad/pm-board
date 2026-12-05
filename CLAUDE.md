@@ -30,6 +30,7 @@ shared/   glossary.js: 0.x's glossary module, unchanged, plain ESM (its test enf
 shared/   also knowledge-base.js: the CLI appends knowledge-base results to prompts with it (DD-017)
 tools/    export-v0.mjs, compare-read.mjs, compare-write.mjs, compare-cli.mjs, compare-export.mjs, v0-board.mjs: read 0.x
           boards with the 0.x code itself; fixtures/write-board is the golden checks' 0.x board
+          migrate-dd043.mjs: the one-time migration of every board to DD-043 (dry run by default)
 ```
 
 ## Checks before you push
@@ -60,6 +61,7 @@ PMB_PG=postgres://pm_board:pm_board@localhost:55433/pm_board node tools/compare-
 (cd cli && npm test)   # cli/lib's copies of shared/ are current: after a change, npm run sync-shared
 PMB_PG=postgres://pm_board:pm_board@localhost:55433/pm_board node tools/compare-cli.mjs --expected   # DD-024
 PMB_PG=postgres://pm_board:pm_board@localhost:55433/pm_board node tools/compare-export.mjs   # the exporter
+PMB_PG=postgres://pm_board:pm_board@localhost:55433/pm_board node --test tools/migrate-dd043.test.mjs   # DD-043 migration
 ```
 
 When you touch the read side (routes, V0Json, the importer), also run the golden check against the
