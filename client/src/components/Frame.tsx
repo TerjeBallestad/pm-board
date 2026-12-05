@@ -29,7 +29,7 @@ const needYou = (n: number) => `${n} ${n === 1 ? 'needs' : 'need'} you`;
  * only the row: the wrapper takes the pointer, and the row's focus reaches it. With no hint the
  * tooltip stays shut, and the tree stays the same, so the row does not remount when a hint comes.
  */
-function NavItem({ hint, children }: { hint: string | null; children: React.ReactElement }) {
+export function NavItem({ hint, children }: { hint: string | null; children: React.ReactElement }) {
   const id = useId();
   const wrapper = useRef<HTMLDivElement>(null);
   // BOB GAP: NavRow passes no aria props to its button, and the Tooltip links the wrapper, which

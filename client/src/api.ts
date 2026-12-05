@@ -113,6 +113,29 @@ export interface BoardSummary {
   name: string;
 }
 
+/** A question to Terje (`pm ask`), as /needs and /questions shape it (QuestionRoutes.Shape). */
+export interface Question {
+  id: string;
+  /** The key of the record it is asked on, and that record's title. */
+  on: string;
+  onTitle?: string;
+  text: string;
+  author?: string;
+  createdAt?: string;
+}
+
+/** What waits for Terje on one board (GET /api/boards/{slug}/needs, QuestionRoutes.Needs). */
+export interface Needs {
+  questions: Question[];
+  /** Urgent open items, in a compact shape: the key, title and state are enough to find the record. */
+  urgent: { id: string; title: string; type?: string; state?: string; priority?: string; updatedAt?: string }[];
+  /** Triage's picks, each with its reason. */
+  nextUp: { id: string; title: string; reason?: string }[];
+  backlog: { count: number; cap: number; over: number };
+  /** Captures that wait for triage. */
+  heap: number;
+}
+
 export class NotFound extends Error {}
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -131,5 +154,6 @@ export const api = {
   plans: (slug: string, signal?: AbortSignal) => get<Plan[]>(`/api/boards/${slug}/plans`, signal),
   sprints: (slug: string, signal?: AbortSignal) => get<Sprint[]>(`/api/boards/${slug}/sprints`, signal),
   one: <T>(slug: string, entity: string, id: string) => get<T>(`/api/boards/${slug}/${entity}s/${encodeURIComponent(id)}`),
+  needs: (slug: string, signal?: AbortSignal) => get<Needs>(`/api/boards/${slug}/needs`, signal),
   eventsUrl: (slug: string) => `/api/boards/${slug}/events`,
 };

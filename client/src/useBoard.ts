@@ -13,7 +13,7 @@ export type BoardState =
 const ENTITY_LIST = { item: 'items', design: 'designs', plan: 'plans', sprint: 'sprints' } as const;
 type Entity = keyof typeof ENTITY_LIST;
 
-async function loadBoard(slug: string, signal: AbortSignal): Promise<Board> {
+export async function loadBoard(slug: string, signal: AbortSignal): Promise<Board> {
   const [config, items, designs, plans, sprints] = await Promise.all([
     api.config(slug, signal),
     api.items(slug, signal),

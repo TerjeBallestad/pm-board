@@ -6,7 +6,7 @@ import { Markdown } from '../components/Markdown';
 import { itemKind } from '../components/kinds';
 import { recordStatus, stageStatus, StatusMark } from '../components/status';
 import { TicketCard } from '../components/TicketCard';
-import { actorChip, chipsMeta, findRecord, GroupHeader, idWithStatus, PriorityIcon, reasonChip, recordChips, rowPriority, rowTitle } from '../components/RowParts';
+import { actorChip, BoardRecordRow, GroupHeader, PriorityIcon, reasonChip, rowTitle } from '../components/RowParts';
 import { signpostHint } from '@shared/glossary.js';
 import {
   byId,
@@ -30,14 +30,14 @@ import { shortTime } from '../time';
 
 // DD-039: lists and kanbans use the full panel width. pm-rows is the container the row chips
 // measure, to drop the lower ones on a narrow list (app.css).
-const list = 'pm-rows flex flex-col';
+export const list = 'pm-rows flex flex-col';
 const groupLabel = 'mt-5.5 mb-2 text-label text-muted';
 /**
  * A group of rows under Linear's header band (Terje, 4 Dec): its mark, name and count. The header
  * folds the group. An empty group does not show, unless `empty` says what to show instead.
  */
-function Group({ name, count, mark, empty, className, children }: { name: string; count: number; mark?: React.ReactNode; empty?: React.ReactNode; className?: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(true);
+export function Group({ name, count, mark, empty, className, defaultOpen = true, children }: { name: string; count: number; mark?: React.ReactNode; empty?: React.ReactNode; className?: string; defaultOpen?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
   if (!count && !empty) return null;
   return (
     <section className={cx('pm-group-section', className)}>
@@ -46,10 +46,10 @@ function Group({ name, count, mark, empty, className, children }: { name: string
     </section>
   );
 }
-const groupMark = (shape: 'ring' | 'dashed' | 'done', progress?: number) => <StatusDot shape={shape} progress={progress} className="pm-group-mark" />;
+export const groupMark = (shape: 'ring' | 'dashed' | 'done', progress?: number) => <StatusDot shape={shape} progress={progress} className="pm-group-mark" />;
 
 /** The id slot's width: the list's longest id, so the status shapes after the ids line up. */
-const idWidth = (ids: string[]) => ({ '--pm-id-ch': `${Math.max(6, ...ids.map((i) => i.length))}ch` }) as React.CSSProperties;
+export const idWidth = (ids: string[]) => ({ '--pm-id-ch': `${Math.max(6, ...ids.map((i) => i.length))}ch` }) as React.CSSProperties;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -60,7 +60,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
  * waits the rail delay, 1s: the pointer passes over many rows on its way. The row is the control,
  * so a keyboard reads the rest in the panel.
  */
-function hinted(title: string, hint: string) {
+export function hinted(title: string, hint: string) {
   // Always the same elements, so a row does not remount when its first hint arrives.
   return (
     <Tooltip label={hint} delay="rail" open={hint ? undefined : false}>
@@ -69,22 +69,10 @@ function hinted(title: string, hint: string) {
   );
 }
 
-/** A record's row: priority, id and status, title, the chips its data gives, and the age. */
-function RecordRow({ id, age, done, selected, title, chips, onClick }: { id: string; age?: string; done?: boolean; selected?: boolean; title?: React.ReactNode; chips?: React.ReactNode[]; onClick: () => void }) {
+/** A record's row on the open board (RowParts' BoardRecordRow). */
+function RecordRow(props: Omit<React.ComponentProps<typeof BoardRecordRow>, 'board'>) {
   const { board } = useBoardCtx();
-  const rec = findRecord(board, id);
-  return (
-    <ListRow
-      status={rowPriority(rec)}
-      id={idWithStatus(board, id)}
-      title={title ?? (rec ? rowTitle(rec.e) : id)}
-      meta={chipsMeta([...(chips ?? []), ...recordChips(board, rec)])}
-      age={age}
-      done={done}
-      selected={selected}
-      onClick={onClick}
-    />
-  );
+  return <BoardRecordRow board={board} {...props} />;
 }
 
 function Empty({ children }: { children: React.ReactNode }) {

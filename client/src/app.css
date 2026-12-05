@@ -137,3 +137,13 @@
 .pm-group-section { display: flex; flex-direction: column; gap: 0; }
 .pm-group-section > .pm-group { margin-bottom: 2px; }
 .pm-group-section + .pm-group-section { margin-top: 12px; }
+
+/* TASK-045: the director view (views/Director.tsx). Triage's reason follows a next-up title as
+   secondary text, 8px after it, and truncates with it. A task chip names the task, so it may be
+   wider than a label chip. */
+.pm-row-reason { margin-left: 8px; }
+.pm-chip-slot { min-width: 0; max-width: 280px; flex-shrink: 1; }
+.pm-chip-slot > .chip.pm-row-chip { max-width: 100%; }
+/* The row's chips do not shrink (Bob's row meta keeps its width), so on a narrow list the task
+   chip is narrower, and the title keeps its room. */
+@container (max-width: 760px) { .pm-chip-slot { max-width: 150px; } }

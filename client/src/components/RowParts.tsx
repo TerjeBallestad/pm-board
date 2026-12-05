@@ -9,8 +9,8 @@
 // BOB GAP: Bob draws no priority icon and no progress ring. pm-board draws both here, as Bob draws
 // its status shapes: an SVG in currentColor.
 import type { ReactNode } from 'react';
-import { Chip, Icon, Tooltip, type ChipTone, type IconComponent } from '@terjeballestad/bob';
-import { Ban, Box, Check, ChevronDown, Flag, Link2, ListChecks, MessageSquare } from 'lucide-react';
+import { Chip, Icon, ListRow, Tooltip, type ChipTone, type IconComponent } from '@terjeballestad/bob';
+import { Ban, Box, Check, ChevronDown, Flag, Layers, Link2, ListChecks, MessageSquare } from 'lucide-react';
 import type { Design, Item, Plan } from '../api';
 import { cx } from '../classes';
 import { activePlanOf, byId, taskProgress, unresolvedBlockers, type ActivityEvent, type Board } from '../model';
@@ -288,6 +288,35 @@ export function idWithStatus(b: Board, id: string) {
       <span className="pm-row-key">{id}</span>
       <StatusMark status={recordStatus(b, id)} />
     </span>
+  );
+}
+
+/** The board a row's record lives on, on the director view, where rows from every board meet.
+ *  Rank 1: it never drops on a narrow list. */
+export const boardChip = (name: string) => (
+  <RowChip key="board" kind="board" rank={1} icon={Layers} iconLabel="Board">
+    {name}
+  </RowChip>
+);
+
+/**
+ * A record's row on a given board: priority, id and status, title, the chips its data gives, and
+ * the age. `chips` go before the record's own chips, `after` after them (the director view puts the
+ * board chip last, so it sits in one place on every row).
+ */
+export function BoardRecordRow({ board, id, age, done, selected, title, chips, after, onClick }: { board: Board; id: string; age?: string; done?: boolean; selected?: boolean; title?: ReactNode; chips?: ReactNode[]; after?: ReactNode[]; onClick: () => void }) {
+  const rec = findRecord(board, id);
+  return (
+    <ListRow
+      status={rowPriority(rec)}
+      id={idWithStatus(board, id)}
+      title={title ?? (rec ? rowTitle(rec.e) : id)}
+      meta={chipsMeta([...(chips ?? []), ...recordChips(board, rec), ...(after ?? [])])}
+      age={age}
+      done={done}
+      selected={selected}
+      onClick={onClick}
+    />
   );
 }
 

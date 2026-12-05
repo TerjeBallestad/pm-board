@@ -10,7 +10,8 @@ export default defineConfig({
   },
   server: {
     port: 5174,
-    proxy: { '/api': 'http://localhost:5055' },
+    // PM_API points the dev server at another API, such as the live one, for a look on real data.
+    proxy: { '/api': { target: process.env.PM_API ?? 'http://localhost:5055', changeOrigin: true } },
     fs: { allow: ['..'] },
   },
   build: { target: 'es2022' },

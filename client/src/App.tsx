@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Icon, ListRow, SectionLabel } from '@terjeballestad/bob';
+import { Icon, ListRow } from '@terjeballestad/bob';
 import { ArrowLeft } from 'lucide-react';
-import { api, type BoardSummary } from './api';
 import { BoardProvider } from './BoardContext';
 import { Detail } from './components/Detail';
 import { Sidebar, Topbar, VIEWS, type ViewName } from './components/Frame';
 import { QuickOpen } from './components/QuickOpen';
 import { navigate, useLocation } from './router';
-import { emptyInline, monoDim } from './classes';
 import { notify } from './toast';
 import { useBoard, useTermIndex } from './useBoard';
+import { DirectorView } from './views/Director';
 import { ProjectView } from './views/Project';
 import { ActivityView, ArchiveView, DecisionsView, DocumentsView, GlossaryView, InboxView, PlansView, TicketsView } from './views/Lists';
 
@@ -19,7 +18,7 @@ const error_ = 'p-10 text-danger';
 const VIEW_NAMES = new Set<string>(VIEWS.map((v) => v.view));
 
 /**
- * Routes: /                         every board
+ * Routes: /                         the director view: every board (DD-043, TASK-045)
  *         /<board>/<view>           tickets, inbox, documents, plans, decisions, glossary, archive, activity
  *         /<board>/project/<id>     a project, ?mode=board for its kanban
  *         ...?open=<key>            a record's detail panel over any of these
@@ -31,7 +30,7 @@ export function App() {
     // An unknown view: fall back to the board's tickets, keeping the slug.
     if (slug && a && a !== 'project' && !VIEW_NAMES.has(a)) navigate(`/${slug}/tickets`, { replace: true });
   }, [slug, a]);
-  if (!slug) return <BoardList />;
+  if (!slug) return <DirectorView />;
   let view: ViewName = 'tickets';
   let projectId: string | undefined;
   if (a === 'project' && b) {
@@ -48,24 +47,6 @@ export function App() {
       mode={params.get('mode') === 'board' ? 'board' : 'map'}
       openId={params.get('open')}
     />
-  );
-}
-
-function BoardList() {
-  const [boards, setBoards] = useState<BoardSummary[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    document.title = 'pm';
-    api.boards().then(setBoards, (e: Error) => setError(e.message));
-  }, []);
-  return (
-    <div className={home}>
-      <h1 className="mb-6 text-display">pm</h1>
-      <SectionLabel action={boards ? <span className={monoDim}>{boards.length}</span> : undefined}>Boards</SectionLabel>
-      {error && <div className={error_}>Could not load the boards: {error}</div>}
-      {boards?.length === 0 && <div className={emptyInline}>No boards yet. Import one with PmBoard.Api import.</div>}
-      {boards?.map((b) => <ListRow key={b.slug} id={b.slug} title={b.name} onClick={() => navigate(`/${b.slug}/tickets`)} />)}
-    </div>
   );
 }
 
