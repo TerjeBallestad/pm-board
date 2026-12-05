@@ -12,7 +12,7 @@
 // archive. It stops on the first refused write and says which one.
 //
 // --out (default ~/pm-board-shots/pm2-migrate) holds the audit log of every write
-// (apply-<time>.jsonl) and one state file per board (state-<host>-<slug>.json). The state file keeps
+// (apply-<time>.jsonl; a patch line has the item's values from before, to undo it) and one state file per board (state-<host>-<slug>.json). The state file keeps
 // each item's last touch from before the first write, so a second run after a partial failure
 // judges age as the first did: the patches touch updatedAt. A finished run, run again, writes nothing.
 //
@@ -60,8 +60,8 @@ async function get(path) {
 }
 
 /** One write, logged before and after. A refusal stops the run. */
-async function write(slug, method, path, body) {
-  const line = { at: new Date().toISOString(), board: slug, method, path, body };
+async function write(slug, method, path, body, before) {
+  const line = { at: new Date().toISOString(), board: slug, method, path, body, ...(before ? { before } : {}) };
   appendFileSync(logPath, JSON.stringify({ ...line, phase: 'send' }) + '\n');
   const r = await fetch(server + path, {
     method,
@@ -150,7 +150,7 @@ function printPlan(plan, c) {
 
 async function applyPlan(plan) {
   const b = `/api/boards/${plan.slug}`;
-  for (const { id, body } of plan.patches) await write(plan.slug, 'PATCH', `${b}/items/${id}`, body);
+  for (const { id, body, before } of plan.patches) await write(plan.slug, 'PATCH', `${b}/items/${id}`, body, before);
   if (plan.archiveDesigns.length) await write(plan.slug, 'POST', `${b}/designs/archive`, { ids: plan.archiveDesigns });
   for (const c of plan.captures) await write(plan.slug, 'POST', `${b}/captures`, { text: c.text, session: 'dd043-migration' });
   if (plan.heap.length) await write(plan.slug, 'POST', `${b}/items/archive`, { ids: plan.heap });

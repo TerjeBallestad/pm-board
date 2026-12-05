@@ -223,6 +223,8 @@ test('the migration on a fixture board, applied twice', { skip: !pgUrl && 'set P
     const log = readFileSync(join(out, logName), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     const done = log.filter((l) => l.phase === 'done' && l.board === slug);
     assert.ok(done.length >= 15 && done.every((l) => l.status < 300));
+    const sb1 = done.find((l) => l.path.endsWith('/items/SB-001'));
+    assert.equal(sb1.before.title, '[grill] Should a frozen week show its chip?');
 
     // A second run writes nothing but the preflight.
     const second = run('--apply');

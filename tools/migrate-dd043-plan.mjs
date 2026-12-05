@@ -188,7 +188,8 @@ export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch 
     }
     items.push({
       id: item.id,
-      before: { title: item.title, type: item.type, priority: item.priority ?? null, stage: item.stage, labels: item.labels ?? [] },
+      // What a patch replaces, for the audit log: enough to undo it through the API.
+      before: { title: item.title, type: item.type, priority: item.priority ?? null, stage: item.stage, labels: item.labels ?? [], exploring: item.stage === 'exploring' ? null : !!item.exploring, related: item.related ?? [] },
       patch: Object.keys(patch).length ? patch : null,
       notes,
       state: item.state,
@@ -217,7 +218,7 @@ export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch 
   return {
     slug: board.slug,
     items,
-    patches: items.filter((i) => i.patch).map((i) => ({ id: i.id, body: i.patch })),
+    patches: items.filter((i) => i.patch).map((i) => ({ id: i.id, body: i.patch, before: i.before })),
     archiveDesigns: designs.filter((d) => !d.keep).map((d) => d.id),
     keptDesigns: designs.filter((d) => d.keep),
     captures,
