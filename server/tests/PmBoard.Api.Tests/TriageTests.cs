@@ -470,7 +470,22 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         Assert.Contains("Unknown type \"bogus\"", (string)bad.Body!["error"]!);
         var none = await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/GAP-001", new { type = (string?)null });
         Assert.Equal(HttpStatusCode.BadRequest, none.Status);
+        // Not a record of another kind, and not across the line between work and decisions or terms.
+        foreach (var kind in new[] { "design", "plan", "sprint", "task", "milestone" })
+        {
+            var refused = await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/GAP-001", new { type = kind });
+            Assert.Equal(HttpStatusCode.BadRequest, refused.Status);
+            Assert.Equal($"An item cannot become a {kind}.", (string)refused.Body!["error"]!);
+        }
+        var decision = await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/GAP-001", new { type = "decision" });
+        Assert.Equal(HttpStatusCode.BadRequest, decision.Status);
+        Assert.Contains("cannot change from issue to decision", (string)decision.Body!["error"]!);
         Assert.Equal("issue", (string)(await Get($"/api/boards/{slug}/items/GAP-001")).Body!["type"]!);
+        var term = (string)(await Post($"/api/boards/{slug}/items", new { type = "term", title = "Board" })).Body!["id"]!;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/{term}", new { type = "issue" })).Status);
+        // Its own type again changes nothing, and is allowed.
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/{term}", new { type = "term" })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/GAP-001", new { type = "concern" })).Status);
     }
 
     [Fact]

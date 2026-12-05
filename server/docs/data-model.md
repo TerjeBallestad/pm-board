@@ -227,6 +227,9 @@ the facts; triage holds the rules (cli/triage/TRIAGE.md).
 - **An item's type can change, and the item keeps its key.** PATCH on an item takes `type`, one of
   the board's configured types. DD-043 retires concerns and gaps: `DC-004` becomes an issue and stays
   `DC-004`. A key's prefix says only what the record was when it was made; the counters do not move.
+  An item cannot become a design, plan, sprint, task or milestone: those are records of their own.
+  A type with `sweep: false` (decision, term) never changes to or from another type: decisions and
+  terms never expire and issues do, so a change across that line is a new record.
 - **Designs go to the archive** with `POST designs/archive {ids}`, as items do with
   `items/archive`: it sets `archived_at` on live designs and passes over any other key. 0.x had no
   route for it (an archived SDD was a file moved to `data/archive`); the export writes it there.

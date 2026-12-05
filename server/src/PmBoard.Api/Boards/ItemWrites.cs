@@ -9,6 +9,9 @@ namespace PmBoard.Api.Boards;
 /// <summary>pm-board-cli api/items.js, the write side, per board.</summary>
 public static class ItemWrites
 {
+    /// <summary>Key prefixes of the records that are not items (BoardConfig's defaults).</summary>
+    private static readonly HashSet<string> RecordPrefixes = new(["SDD", "PLAN", "SPRINT", "TASK", "MILESTONE"], StringComparer.Ordinal);
+
     private static readonly string[] PatchFields =
         ["title", "type", "priority", "pillar", "stage", "body", "bodyPrepend", "bodyAppend", "bodyBase", "force", "related", "affectedFiles", "blockedBy", "aliases", "sprintId", "assignee", .. ItemExtras.Names];
 
@@ -96,9 +99,21 @@ public static class ItemWrites
         // A type change keeps the key: GAP-012 can become an issue (DD-043 retires concerns and gaps).
         // The key's prefix only says what the item was when it was made.
         var typePrefix = w.Cfg.TypePrefix();
-        if (Js.Has(b, "type") && !(b["type"]?.GetValueKind() == JsonValueKind.String && typePrefix.ContainsKey((string)b["type"]!)))
+        if (Js.Has(b, "type"))
         {
-            return Write.Error(400, $"Unknown type \"{Js.Str(b["type"])}\". Configured types: {string.Join(", ", typePrefix.Keys.Order(StringComparer.Ordinal))}");
+            if (!(b["type"]?.GetValueKind() == JsonValueKind.String && typePrefix.ContainsKey((string)b["type"]!)))
+            {
+                return Write.Error(400, $"Unknown type \"{Js.Str(b["type"])}\". Configured types: {string.Join(", ", typePrefix.Keys.Order(StringComparer.Ordinal))}");
+            }
+            var to = (string)b["type"]!;
+            // Designs, plans, sprints, tasks and milestones are records of their own, not item types.
+            if (RecordPrefixes.Contains(typePrefix[to])) return Write.Error(400, $"An item cannot become a {to}.");
+            // Decisions and terms never expire and issues do: a change across that line is a new record.
+            var permanent = w.Cfg.NonSweep();
+            if (to != r.Type && (permanent.Contains(to) || (r.Type is not null && permanent.Contains(r.Type))))
+            {
+                return Write.Error(400, $"{r.Key} cannot change from {r.Type} to {to}: a decision or a term stays one. Make a new record.");
+            }
         }
         if (BodyGuard.Apply(w, r) is { } refused) return refused;
 
