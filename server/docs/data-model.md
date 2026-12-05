@@ -224,6 +224,13 @@ the facts; triage holds the rules (cli/triage/TRIAGE.md).
   stay. Concerns and gaps expire as issues do: only types with `sweep: false` are exempt. The
   expiry locks each item and checks it again before it archives it. It runs on request
   (`POST items/expire`), not on a schedule.
+- **An item's type can change, and the item keeps its key.** PATCH on an item takes `type`, one of
+  the board's configured types. DD-043 retires concerns and gaps: `DC-004` becomes an issue and stays
+  `DC-004`. A key's prefix says only what the record was when it was made; the counters do not move.
+- **Designs go to the archive** with `POST designs/archive {ids}`, as items do with
+  `items/archive`: it sets `archived_at` on live designs and passes over any other key. 0.x had no
+  route for it (an archived SDD was a file moved to `data/archive`); the export writes it there.
+  A plan whose `sddId` names an archived design reads as if it had none (`plans/{key}/context`).
 - **The export leaves out captures and open questions.** A 0.x board folder has no place for
   them, so pm-data (DD-022) holds neither the heap nor a question until it is answered: the answer
   is a comment on its record, and the export has that.

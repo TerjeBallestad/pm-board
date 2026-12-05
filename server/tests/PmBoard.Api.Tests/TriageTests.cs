@@ -435,4 +435,54 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         // SB-001, SB-003 and the 31 new ones.
         Assert.Equal((33, 3), ((int)backlog["count"]!, (int)backlog["over"]!));
     }
+
+    // --- the DD-043 migration's two writes ---
+
+    [Fact]
+    public async Task A_patch_can_change_an_items_type_and_the_item_keeps_its_key()
+    {
+        var slug = await Board();
+        var made = (await Post($"/api/boards/{slug}/items", new { type = "gap", title = "No path to the door" })).Body!;
+        Assert.Equal("GAP-001", (string)made["id"]!);
+
+        var (status, r) = await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/GAP-001", new { type = "issue", labels = new[] { "bug" } });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(("GAP-001", "issue"), ((string)r!["id"]!, (string)r["type"]!));
+        var item = (await Get($"/api/boards/{slug}/items/GAP-001")).Body!;
+        Assert.Equal("issue", (string)item["type"]!);
+        Assert.Contains("GAP-001", Ids((await Get($"/api/boards/{slug}/items?type=issue")).Body));
+        Assert.DoesNotContain("GAP-001", Ids((await Get($"/api/boards/{slug}/items?type=gap")).Body));
+        // The counter is the gap prefix's still: the next issue is SB-006, the next gap GAP-002.
+        Assert.Equal("SB-006", (string)(await Post($"/api/boards/{slug}/items", new { title = "x" })).Body!["id"]!);
+
+        var bad = await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/GAP-001", new { type = "bogus" });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.Status);
+        Assert.Contains("Unknown type \"bogus\"", (string)bad.Body!["error"]!);
+        var none = await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/GAP-001", new { type = (string?)null });
+        Assert.Equal(HttpStatusCode.BadRequest, none.Status);
+        Assert.Equal("issue", (string)(await Get($"/api/boards/{slug}/items/GAP-001")).Body!["type"]!);
+    }
+
+    [Fact]
+    public async Task Designs_go_to_the_archive_and_leave_the_design_list()
+    {
+        var slug = await Board();
+        await Post($"/api/boards/{slug}/designs", new { title = "Login design" });
+        await Post($"/api/boards/{slug}/designs", new { title = "Kept design" });
+
+        var (status, r) = await Post($"/api/boards/{slug}/designs/archive", new { ids = new[] { "SDD-001", "SDD-001", "SDD-404", "SB-001" } });
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(1, (int)r!["archived"]!);
+        Assert.Equal(["SDD-001"], r["ids"]!.AsArray().Select(x => (string)x!));
+        Assert.Equal(["SDD-002"], Ids((await Get($"/api/boards/{slug}/designs")).Body));
+        Assert.Equal(HttpStatusCode.NotFound, (await Get($"/api/boards/{slug}/designs/SDD-001")).Status);
+        // An item key is not a design: SB-001 stays on the board.
+        Assert.Contains("SB-001", Ids((await Get($"/api/boards/{slug}/items")).Body));
+        Assert.Equal(0, (int)(await Post($"/api/boards/{slug}/designs/archive", new { ids = new[] { "SDD-001" } })).Body!["archived"]!);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post($"/api/boards/{slug}/designs/archive", new { })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post($"/api/boards/{slug}/designs/archive", new { ids = new string[0], days = 1 })).Status);
+        using var anon = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(HttpMethod.Post, $"/api/boards/{slug}/designs/archive", new { ids = new[] { "SDD-002" } }, anon)).Status);
+    }
 }

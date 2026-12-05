@@ -10,7 +10,7 @@ namespace PmBoard.Api.Boards;
 public static class ItemWrites
 {
     private static readonly string[] PatchFields =
-        ["title", "priority", "pillar", "stage", "body", "bodyPrepend", "bodyAppend", "bodyBase", "force", "related", "affectedFiles", "blockedBy", "aliases", "sprintId", "assignee", .. ItemExtras.Names];
+        ["title", "type", "priority", "pillar", "stage", "body", "bodyPrepend", "bodyAppend", "bodyBase", "force", "related", "affectedFiles", "blockedBy", "aliases", "sprintId", "assignee", .. ItemExtras.Names];
 
     public static void MapItemWrites(this RouteGroupBuilder g)
     {
@@ -93,9 +93,17 @@ public static class ItemWrites
         {
             return Write.Error(400, $"Invalid stage. Must be one of: {string.Join(", ", stages)}");
         }
+        // A type change keeps the key: GAP-012 can become an issue (DD-043 retires concerns and gaps).
+        // The key's prefix only says what the item was when it was made.
+        var typePrefix = w.Cfg.TypePrefix();
+        if (Js.Has(b, "type") && !(b["type"]?.GetValueKind() == JsonValueKind.String && typePrefix.ContainsKey((string)b["type"]!)))
+        {
+            return Write.Error(400, $"Unknown type \"{Js.Str(b["type"])}\". Configured types: {string.Join(", ", typePrefix.Keys.Order(StringComparer.Ordinal))}");
+        }
         if (BodyGuard.Apply(w, r) is { } refused) return refused;
 
         var fields = Write.Fields(r);
+        if (Js.Has(b, "type")) r.Type = (string)b["type"]!;
         if (Js.Has(b, "title")) r.Title = Js.Text(b["title"]) ?? "";
         if (Js.Has(b, "priority")) r.Priority = Js.Text(b["priority"]);
         if (Js.Has(b, "stage")) r.Stage = Js.Text(b["stage"]);

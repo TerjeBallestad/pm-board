@@ -10,6 +10,7 @@ public static class DesignWrites
     public static void MapDesignWrites(this RouteGroupBuilder g)
     {
         g.MapPost("/designs", (string slug, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, Create));
+        g.MapPost("/designs/archive", (string slug, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, Archive));
         g.MapPatch("/designs/{key}", (string slug, string key, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, w => Patch(w, key)));
         g.MapPost(
             "/designs/{key}/comments",
@@ -47,6 +48,27 @@ public static class DesignWrites
         var o = await w.Shape(r);
         o["body"] = r.Body;
         return Write.Json(o, 201);
+    }
+
+    /// <summary>
+    /// Designs to the archive (DD-043 retires SDDs), as items/archive does for items: live designs
+    /// only; a key that is not one is passed over. 0.x had no route for it: an archived SDD was a
+    /// file moved to data/archive, and the export writes it there.
+    /// </summary>
+    private static async Task<IResult> Archive(Write w)
+    {
+        if (w.Unknown("a design archive", "ids") is { } unknown) return unknown;
+        if (w.Body["ids"] is not JsonArray ids) return Write.Error(400, "ids array required");
+        var moved = new List<string>();
+        foreach (var key in ids.Select(x => x?.GetValueKind() == JsonValueKind.String ? (string)x! : null).OfType<string>())
+        {
+            if (moved.Contains(key)) continue;
+            var r = await w.Lock(RecordKind.Design, key);
+            if (r is null) continue;
+            r.ArchivedAt = w.Now;
+            moved.Add(key);
+        }
+        return Write.Json(new JsonObject { ["archived"] = moved.Count, ["ids"] = new JsonArray(moved.Select(k => (JsonNode)k).ToArray()) });
     }
 
     private static async Task<IResult> Patch(Write w, string key)
