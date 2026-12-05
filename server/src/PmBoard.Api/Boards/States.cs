@@ -33,6 +33,9 @@ public sealed partial class BoardFacts
     /// <summary>An item in no plan that nobody touches for this many days goes to the archive.</summary>
     public const int ExpiryDays = 14;
 
+    /// <summary>An exploring item waits for a grill or probe session longer: it expires after this many days.</summary>
+    public const int ExploringExpiryDays = 60;
+
     private readonly Dictionary<string, string> _openTasks = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _named = new(StringComparer.Ordinal);
     private readonly HashSet<string> _openPlans = new(StringComparer.Ordinal);
@@ -121,14 +124,16 @@ public sealed partial class BoardFacts
         item.Fields.RootElement.TryGetProperty("nextUp", out var n) && n.ValueKind == JsonValueKind.Object;
 
     /// <summary>
-    /// Goes to the archive when the expiry runs: in the backlog, not exploring, waiting for nobody,
-    /// not in next up, and untouched (updatedAt, or createdAt where it has none) for more than
-    /// <paramref name="days"/>. Triage's pick is a touch: picking an item does not change updatedAt,
-    /// so next up is spared here. An item with no time at all stays: nothing says how old it is.
+    /// Goes to the archive when the expiry runs: in the backlog, waiting for nobody, not in next up,
+    /// and untouched (updatedAt, or createdAt where it has none) for more than <paramref name="days"/>,
+    /// or for more than 60 days when it is exploring (Terje, 5 Dec, on DD-043). Triage's pick is a
+    /// touch: picking an item does not change updatedAt, so next up is spared here. An item with no
+    /// time at all stays: nothing says how old it is.
     /// </summary>
     public bool Expires(Record item, DateTimeOffset now, double days) =>
-        InBacklog(item) && !Exploring(item) && !NeedsYou(item) && !InNextUp(item)
-        && (item.UpdatedAt ?? item.CreatedAt) is { } touched && now - touched > TimeSpan.FromDays(days);
+        InBacklog(item) && !NeedsYou(item) && !InNextUp(item)
+        && (item.UpdatedAt ?? item.CreatedAt) is { } touched
+        && now - touched > TimeSpan.FromDays(Exploring(item) ? Math.Max(days, ExploringExpiryDays) : days);
 
     /// <summary>The derived fields a read adds with ?derived=true: state, plan, exploring, needsYou, questions.</summary>
     public void Decorate(JsonObject o, Record item)

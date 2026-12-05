@@ -379,6 +379,9 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
     {
         var old = Ago(TimeSpan.FromDays(14) + TimeSpan.FromHours(1));
         var young = Ago(TimeSpan.FromDays(14) - TimeSpan.FromHours(1));
+        // Exploring items get 60 days.
+        var stale = Ago(TimeSpan.FromDays(60) + TimeSpan.FromHours(1));
+        var nearly = Ago(TimeSpan.FromDays(60) - TimeSpan.FromHours(1));
         var slug = await Board(
             $$"""
             ,
@@ -391,7 +394,10 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
             { "id": "SB-016", "type": "issue", "title": "Old, done", "stage": "done", "updatedAt": "{{old}}" },
             { "id": "TERM-001", "type": "term", "title": "Old term", "stage": "inbox", "updatedAt": "{{old}}" },
             { "id": "DC-001", "type": "concern", "title": "Old concern", "stage": "inbox", "createdAt": "{{old}}" },
-            { "id": "SB-017", "type": "issue", "title": "Old, picked for next up", "stage": "inbox", "updatedAt": "{{old}}" }
+            { "id": "SB-017", "type": "issue", "title": "Old, picked for next up", "stage": "inbox", "updatedAt": "{{old}}" },
+            { "id": "SB-018", "type": "issue", "title": "Exploring, over 60 days", "stage": "inbox", "exploring": true, "updatedAt": "{{stale}}" },
+            { "id": "SB-019", "type": "issue", "title": "Exploring stage, just under 60 days", "stage": "exploring", "updatedAt": "{{nearly}}" },
+            { "id": "SB-020", "type": "issue", "title": "Exploring stage, over 60 days", "stage": "exploring", "updatedAt": "{{stale}}" }
             """
         );
         await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-001/tasks/TASK-001", new { description = "Fixes SB-002 and SB-013." });
@@ -411,17 +417,21 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         }
 
         var dry = (await Post($"/api/boards/{slug}/items/expire", new { dryRun = true })).Body!;
-        Assert.Equal(["DC-001", "SB-010"], Ids(dry["items"]));
+        Assert.Equal(["DC-001", "SB-010", "SB-018", "SB-020"], Ids(dry["items"]));
+        // A longer `days` than 60 holds for exploring items too.
+        var longer = await Post($"/api/boards/{slug}/items/expire", new { dryRun = true, days = 61 });
+        Assert.Empty(longer.Body!["items"]!.AsArray());
         Assert.True((bool)dry["dryRun"]!);
         Assert.Equal(HttpStatusCode.OK, (await Get($"/api/boards/{slug}/items/SB-010")).Status);
 
         var run = (await Post($"/api/boards/{slug}/items/expire")).Body!;
-        Assert.Equal(2, (int)run["archived"]!);
-        // Left in the backlog: SB-001, SB-003, SB-011, SB-014 (exploring), SB-015 (asked about), SB-017 (next up).
-        Assert.Equal(6, (int)run["backlog"]!["count"]!);
+        Assert.Equal(4, (int)run["archived"]!);
+        // Left in the backlog: SB-001, SB-003, SB-011, SB-014 (exploring, 14 days), SB-015 (asked
+        // about), SB-017 (next up), SB-019 (exploring, under 60 days).
+        Assert.Equal(7, (int)run["backlog"]!["count"]!);
         Assert.Equal(HttpStatusCode.NotFound, (await Get($"/api/boards/{slug}/items/SB-010")).Status);
         var live = Ids((await Get($"/api/boards/{slug}/items")).Body);
-        foreach (var kept in new[] { "SB-011", "SB-012", "SB-013", "SB-014", "SB-015", "SB-016", "SB-017", "TERM-001", "DD-001" }) Assert.Contains(kept, live);
+        foreach (var kept in new[] { "SB-011", "SB-012", "SB-013", "SB-014", "SB-015", "SB-016", "SB-017", "SB-019", "TERM-001", "DD-001" }) Assert.Contains(kept, live);
         Assert.Equal(0, (int)(await Post($"/api/boards/{slug}/items/expire")).Body!["archived"]!);
         Assert.Equal(HttpStatusCode.BadRequest, (await Post($"/api/boards/{slug}/items/expire", new { days = 0 })).Status);
     }

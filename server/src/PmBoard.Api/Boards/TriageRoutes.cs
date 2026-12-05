@@ -396,9 +396,9 @@ public static class TriageRoutes
     // --- expiry ---
 
     /// <summary>
-    /// Archives the backlog items nobody touched for 14 days (DD-043, opinion 7): {dryRun, days}.
-    /// Items in an open plan task, exploring items, items that wait for Terje, items in next up,
-    /// decisions and terms stay. Answers what it archived (or would) and the backlog count after it.
+    /// Archives the backlog items nobody touched for 14 days (DD-043, opinion 7), and exploring items
+    /// nobody touched for 60: {dryRun, days}. Items in an open plan task, items that wait for Terje,
+    /// items in next up, decisions and terms stay. Answers what it archived (or would) and the backlog count after it.
     /// </summary>
     private static async Task<IResult> Expire(Write w)
     {

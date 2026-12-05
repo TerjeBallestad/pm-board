@@ -219,9 +219,9 @@ the facts; triage holds the rules (cli/triage/TRIAGE.md).
   (types with `sweep: false`) are never backlog work. The cap is 30. The server reports the count
   and how far over it is; triage keeps it.
 - **The expiry archives** the backlog items that nobody touched (updatedAt, else createdAt) for
-  more than 14 days. A comment, a patch or a claim touches an item. Exploring items, items that
-  need you, items in next up (triage's pick does not change updatedAt) and items with no time
-  stay. Concerns and gaps expire as issues do: only types with `sweep: false` are exempt. The
+  more than 14 days, and exploring items that nobody touched for more than 60 (Terje, 5 Dec 2026,
+  on DD-043). A comment, a patch or a claim touches an item. Items that need you, items in next up
+  (triage's pick does not change updatedAt) and items with no time stay. Concerns and gaps expire as issues do: only types with `sweep: false` are exempt. The
   expiry locks each item and checks it again before it archives it. It runs on request
   (`POST items/expire`), not on a schedule.
 - **An item's type can change, and the item keeps its key.** PATCH on an item takes `type`, one of

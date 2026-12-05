@@ -59,7 +59,8 @@ question stays in `pm needs` until `pm answer Q-001 "..."`, and the answer lands
 
 Triage runs at the start of daily planning, in a subagent that follows
 [cli/triage/TRIAGE.md](triage/TRIAGE.md): `pm triage` lists the heap, `pm triage apply < run.json`
-applies the results, and `pm triage expire` archives the backlog items untouched for 14 days.
+applies the results, and `pm triage expire` archives the backlog items untouched for 14 days
+(exploring items: 60).
 `pm patch <id> --labels a,b --exploring true --task TASK-NNN` sets the item fields DD-043 adds.
 
 ## Change a body

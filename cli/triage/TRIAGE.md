@@ -10,8 +10,9 @@ no plan. **Next up** is the 3 to 5 items Terje should look at first today.
 
 ## Steps
 
-1. `pm triage expire`. It archives backlog items that nobody touched for 14 days. It spares
-   items in a plan, exploring items, items that wait for Terje, next up, decisions and terms.
+1. `pm triage expire`. It archives backlog items that nobody touched for 14 days, and exploring
+   items that nobody touched for 60. It spares items in a plan, items that wait for Terje, next
+   up, decisions and terms.
 2. `pm triage`. It prints the heap (each capture in full), the open items, the items archived in
    the last 60 days, next up and the backlog count. Read all of it once.
 3. Decide each capture's outcome (below). Write one JSON run and apply it:
@@ -35,6 +36,10 @@ Each capture becomes exactly one of these:
   missing a step.
 - **drop**: noise, a duplicate of another capture in the same heap, a note the agent already
   acted on, or something made in error. Give a short `reason`.
+
+A capture that starts with `Re-file SB-NNN (DD-043 migration)` is an older item the migration put
+in the archive. Keep it as it is: a comment `on` SB-NNN brings it back. File it with better words:
+an item, as for any capture (its body names SB-NNN). Not needed any more: drop it.
 
 Dedupe first. Compare each capture with the open items, the archived ones and the other captures.
 Two captures about one thing: the first becomes the item, the second a comment `on` the first
@@ -80,7 +85,8 @@ urgent, say so in the comment and in your answer.
 - **normal**: the default.
 - **low**: an idea or polish.
 
-Older items may say critical (read: urgent), medium (normal) or feature (low). Leave them.
+The migration of 5 Dec 2026 turned older words (critical, medium, feature and others) into these
+four. If one is still there, leave it.
 
 ## Backlog
 

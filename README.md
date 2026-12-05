@@ -166,7 +166,7 @@ and never writes into a folder that exists.
     nextUp: [{id, reason}]}` applies a whole run in one transaction, or none of it. A nextUp id
     may be a capture of the run; nextUp replaces next up (at most 5).
   - `items/expire` (POST `{dryRun, days}`): archives the backlog items untouched for more than 14
-    days (it spares exploring items, items that need you and next up), and answers what it
+    days, and exploring items untouched for more than 60 (it spares items that need you and next up), and answers what it
     archived and the backlog after it.
   - `questions` (POST `{on, text}`); GET lists the open ones (`all=true`, `on=KEY`);
     `questions/{key}`; `questions/{key}/answer` (POST `{text}`), where the key may be a record's
