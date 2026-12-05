@@ -214,8 +214,11 @@ export function collectActivity(b: Board): ActivityEvent[] {
     }
   }
   for (const i of b.items) {
-    if (isTicket(i, b.config) && isResolvedStage(i.stage) && i.updatedAt) {
-      events.push({ when: i.updatedAt, author: 'board', text: displayTitle(i).slice(0, 110), refId: i.id, verb: 'resolved' });
+    // When it was resolved: doneAt. 0.x took updatedAt, so any later patch (the DD-043 migration
+    // retitled hundreds of done items) dated it again.
+    const when = i.doneAt || i.updatedAt;
+    if (isTicket(i, b.config) && isResolvedStage(i.stage) && when) {
+      events.push({ when, author: 'board', text: displayTitle(i).slice(0, 110), refId: i.id, verb: 'resolved' });
     }
   }
   events.sort((x, y) => (y.when || '').localeCompare(x.when || ''));

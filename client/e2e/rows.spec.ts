@@ -136,6 +136,17 @@ test('Activity: who did what is a chip; needs you shows why, the record chips an
   await expect(shown(chip(page.locator('.pm-activity .list-row', { hasText: 'PLAN-001' }), 'tasks'))).toHaveText('1/2');
 });
 
+test('Activity dates a resolved ticket by when it was done, not by a later patch', async ({ page }) => {
+  // SB-004 was done in October and patched today; SB-063 was done in November.
+  await withItems(page, { 'SB-004': { doneAt: '2026-10-05T12:00:00.000Z', updatedAt: '2099-01-01T00:00:00.000Z' } }, [
+    { id: 'SB-063', type: 'issue', stage: 'done', title: 'Done in November', blockedBy: [], createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-20T00:00:00.000Z', doneAt: '2026-11-20T00:00:00.000Z' },
+  ]);
+  await page.goto(`${B}/activity`);
+  const resolved = page.locator('.pm-activity .list-row', { has: page.locator('.pm-row-chip[data-chip="actor"]', { hasText: 'Resolved' }) });
+  await expect(resolved).toHaveCount(2);
+  expect(await ids(resolved)).toEqual(['SB-063', 'SB-004']);
+});
+
 test('the project map cards and the kanban show the priority mark', async ({ page }) => {
   await page.goto(`${B}/project/SPRINT-001`);
   const frontier = page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: 'Frontier' }) });
