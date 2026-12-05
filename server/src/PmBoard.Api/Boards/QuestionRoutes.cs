@@ -120,7 +120,13 @@ public static partial class QuestionRoutes
             new JsonObject
             {
                 ["questions"] = await Shaped(db, open),
-                ["urgent"] = new JsonArray(live.Where(BoardFacts.Urgent).Select(r => (JsonNode)TriageRoutes.Compact(r, facts)).ToArray()),
+                // The rule of BoardFacts.NeedsYou: urgent and still open (backlog or active). A closed
+                // item is resolved, as a done one is, though State reads only "done".
+                ["urgent"] = new JsonArray(
+                    live.Where(r => r.Stage != "closed" && BoardFacts.Urgent(r) && facts.State(r) is ItemState.Backlog or ItemState.Active)
+                        .Select(r => (JsonNode)TriageRoutes.Compact(r, facts))
+                        .ToArray()
+                ),
                 ["nextUp"] = TriageRoutes.NextUp(live),
                 ["backlog"] = BoardFacts.Backlog(live.Count(facts.InBacklog)),
                 ["heap"] = await db.Captures.CountAsync(c => c.BoardId == board.Id && c.ResolvedAt == null),

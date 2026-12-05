@@ -376,11 +376,12 @@ public static class TriageRoutes
         return o;
     }
 
-    /// <summary>The items with a next-up reason, as {id, title, reason}.</summary>
+    /// <summary>The open items with a next-up reason, as {id, title, reason}. A resolved item (done or
+    /// closed) keeps a stale pick in its fields, and does not show.</summary>
     public static JsonArray NextUp(IEnumerable<Record> items) =>
         new(
             items
-                .Where(r => r.ArchivedAt is null && r.Stage != "done")
+                .Where(r => r.ArchivedAt is null && r.Stage is not ("done" or "closed"))
                 .Select(r => (r, n: r.Fields.RootElement.TryGetProperty("nextUp", out var n) ? n : default))
                 .Where(x => x.n.ValueKind == JsonValueKind.Object)
                 .OrderBy(x => x.r.Key, StringComparer.Ordinal)

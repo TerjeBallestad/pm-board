@@ -323,6 +323,24 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         Assert.Equal(1, (int)needs["heap"]!);
     }
 
+    [Fact]
+    public async Task Needs_you_and_next_up_leave_out_closed_and_done_items()
+    {
+        // SB-006 is closed, urgent and still picked; SB-007 is done and still picked.
+        var slug = await Board(
+            """
+            ,
+            { "id": "SB-006", "type": "issue", "title": "Closed urgent", "stage": "closed", "priority": "urgent", "nextUp": { "reason": "stale" } },
+            { "id": "SB-007", "type": "issue", "title": "Done pick", "stage": "done", "priority": "critical", "nextUp": { "reason": "stale" } },
+            { "id": "SB-008", "type": "issue", "title": "Open pick", "stage": "inbox", "nextUp": { "reason": "small and ready" } }
+            """
+        );
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-001", new { priority = "urgent" });
+        var needs = (await Get($"/api/boards/{slug}/needs")).Body!;
+        Assert.Equal(["SB-001"], Ids(needs["urgent"]));
+        Assert.Equal(["SB-008"], Ids(needs["nextUp"]));
+    }
+
     // --- item fields and derived states ---
 
     [Fact]
