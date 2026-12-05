@@ -215,6 +215,22 @@ test("the inbox groups by DD-043's states, as Linear does: a band with a count, 
   await expect(groupRows(page, 'Backlog')).toHaveCount(2);
 });
 
+test('after the DD-043 migration, labels and the exploring flag do what the title prefixes did', async ({ page }) => {
+  // SB-060: a grill label, no prefix. SB-061 (newer): the exploring flag only. SB-062: a research label.
+  const item = (id: string, title: string, extra: object) => ({ id, type: 'issue', stage: 'inbox', title, blockedBy: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', ...extra });
+  await withItems(page, {}, [
+    item('SB-060', 'Should a frozen week show its chip', { labels: ['grill'] }),
+    item('SB-061', 'How the door feels', { exploring: true, createdAt: '2026-01-02T00:00:00.000Z' }),
+    item('SB-062', 'Measure the sync cost', { labels: ['research', 'perf'] }),
+  ]);
+  await page.goto(`${B}/inbox`);
+  await expect(groups(page)).toHaveText(['Exploring2', 'Backlog3']);
+  expect(await ids(groupRows(page, 'Exploring'))).toEqual(['SB-061', 'SB-060']);
+  await expect(chip(rowOf(page, 'SB-060'), 'label')).toHaveText('Grill');
+  await expect(chip(rowOf(page, 'SB-062'), 'label')).toHaveText('Research');
+  await expect(chip(rowOf(page, 'SB-061'), 'label')).toHaveCount(0);
+});
+
 test('with the plain fixture the inbox shows only its groups that have rows', async ({ page }) => {
   // SB-001 and SB-003: no critical priority, no open task names them, no grill or probe prefix.
   await page.goto(`${B}/inbox`);

@@ -19,10 +19,15 @@ export interface Board {
   sprints: Sprint[];
 }
 
-/** [research]/[probe]/[grill]/[task] title prefix, or the gap type. */
+/**
+ * The gap type, a research, probe or grill label, or the [research]/[probe]/[grill]/[task] title
+ * prefix of data from before DD-043's migration, which moved those prefixes to labels.
+ */
 export function ticketKind(item?: Item | null): Kind | null {
   if (!item) return null;
   if (item.type === 'gap') return 'gap';
+  const label = (item.labels || []).find((l): l is Kind => (KINDS as readonly string[]).includes(l));
+  if (label) return label;
   const m = /^\[(research|probe|grill|task)\]\s*/i.exec(item.title || '');
   return m ? (m[1].toLowerCase() as Kind) : null;
 }
@@ -312,14 +317,14 @@ export type IssueGroup = (typeof ISSUE_GROUPS)[number];
 
 /**
  * Urgent: critical (or urgent) priority. Active: linked to an open plan task (activePlanOf).
- * Exploring: the exploring stage, or a [grill] or [probe] title prefix, the sessions an item needs
- * before it can join a plan. Backlog: the rest.
+ * Exploring: the exploring flag or stage, or a grill or probe label or title prefix, the sessions an
+ * item needs before it can join a plan. Backlog: the rest.
  */
 export function issueGroup(b: Board, item: Item): IssueGroup {
   const p = (item.priority || '').toLowerCase();
   if (p === 'critical' || p === 'urgent') return 'urgent'; // priorityLevel's urgent (RowParts)
   if (activePlanOf(b, item)) return 'active';
   const kind = ticketKind(item);
-  if (item.stage === 'exploring' || kind === 'grill' || kind === 'probe') return 'exploring';
+  if (item.exploring || item.stage === 'exploring' || kind === 'grill' || kind === 'probe') return 'exploring';
   return 'backlog';
 }

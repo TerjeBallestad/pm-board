@@ -30,6 +30,10 @@ export interface Item {
   archivedAt?: string;
   /** DD-043: the plan task that works on it (the server's States.cs reads it first). */
   taskId?: string;
+  /** DD-043: triage's labels (cli/triage/TRIAGE.md); they replace the [word] title prefixes. */
+  labels?: string[];
+  /** DD-043: needs a grill or probe session before it can join a plan. */
+  exploring?: boolean;
 }
 
 export interface TestEntry {

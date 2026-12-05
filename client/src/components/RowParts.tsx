@@ -100,13 +100,16 @@ export function PriorityIcon({ priority, decorative }: { priority: string | null
 const PREFIX = /^\s*\[([^\]\n]{1,24})\]\s*/;
 const WORD = /[\p{L}\p{N}]/u;
 
-/** DD-043: a title prefix is a label. "[bug] Flaky login" is the label "bug" and the title
- *  "Flaky login". A gap is the label "gap". */
-export function rowLabel(item: { title?: string; name?: string; type?: string }): { label: string | null; title: string } {
+/** DD-043: an item's first label. Data from before the migration has a title prefix instead:
+ *  "[bug] Flaky login" is the label "bug" and the title "Flaky login". A gap is the label "gap". */
+export function rowLabel(item: { title?: string; name?: string; type?: string; labels?: string[] }): { label: string | null; title: string } {
   const raw = item.title || item.name || '(untitled)';
   const m = PREFIX.exec(raw);
   // "[ ] item" holds no word, and "[bug]" alone has no title after it: neither is a label.
-  if (m && WORD.test(m[1]) && raw.slice(m[0].length)) return { label: m[1].trim().toLowerCase(), title: raw.slice(m[0].length) };
+  const title = m && WORD.test(m[1]) && raw.slice(m[0].length) ? raw.slice(m[0].length) : null;
+  const first = (item.labels || []).find((l) => l);
+  if (first) return { label: first, title: title ?? raw };
+  if (m && title !== null) return { label: m[1].trim().toLowerCase(), title };
   return { label: item.type === 'gap' || item.type === 'concern' ? item.type : null, title: raw };
 }
 
