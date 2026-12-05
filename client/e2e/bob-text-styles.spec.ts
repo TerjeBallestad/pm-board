@@ -58,8 +58,9 @@ test('no element in any view has two text styles, or a type class next to one', 
     await expect(page.locator(ready).first()).toBeVisible();
   };
 
-  await go('/', 'text=E2E Board');
-  await count('home title', 'h1.text-display');
+  await go('/', '.pm-boards >> text=E2E Board');
+  await count('home date', '.pm-topbar .pm-date.text-heading');
+  await count('home summary', '.pm-summary.text-base');
   await visit('home');
 
   await go(`${B}/tickets`, '.pm-kanban');

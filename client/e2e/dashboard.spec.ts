@@ -17,10 +17,12 @@ async function sql(text: string, values: unknown[] = []) {
 
 const card = (page: Page, id: string) => page.locator('.pm-column').locator(`text=${id}`).first();
 
-test('the home page lists the boards', async ({ page }) => {
+test('the home page lists the boards in its sidebar', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByText('E2E Board')).toBeVisible();
-  await page.getByText('E2E Board').click();
+  // TASK-045: home is the director view; the boards are its sidebar's rows.
+  const row = page.locator('.pm-boards').getByText('E2E Board');
+  await expect(row).toBeVisible();
+  await row.click();
   await expect(page).toHaveURL(/\/e2e\/tickets$/);
 });
 
@@ -274,7 +276,7 @@ test('the board switch is in the sidebar, and help shows on hover, not all the t
   await expectTooltip(page, 'Search', ['⌘', 'K']);
   await page.locator('.pm-sidebar .pm-board-switch').click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByText('E2E Board')).toBeVisible();
+  await expect(page.locator('.pm-boards').getByText('E2E Board')).toBeVisible();
 });
 
 test('quick open keeps focus while the detail panel is open (SB-029)', async ({ page }) => {

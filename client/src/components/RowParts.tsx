@@ -8,7 +8,7 @@
 // outlined pill with an icon and a name that truncates (app.css, .pm-row-chip).
 // BOB GAP: Bob draws no priority icon and no progress ring. pm-board draws both here, as Bob draws
 // its status shapes: an SVG in currentColor.
-import type { ReactNode } from 'react';
+import { isValidElement, type ReactNode } from 'react';
 import { Chip, Icon, ListRow, Tooltip, type ChipTone, type IconComponent } from '@terjeballestad/bob';
 import { Ban, Box, Check, ChevronDown, Flag, Layers, Link2, ListChecks, MessageSquare } from 'lucide-react';
 import type { Design, Item, Plan } from '../api';
@@ -305,16 +305,18 @@ export const boardChip = (name: string) => (
 /**
  * A record's row on a given board: priority, id and status, title, the chips its data gives, and
  * the age. `chips` go before the record's own chips, `after` after them (the director view puts the
- * board chip last, so it sits in one place on every row).
+ * board chip last, so it sits in one place on every row). `without` names own chips to leave out.
  */
-export function BoardRecordRow({ board, id, age, done, selected, title, chips, after, onClick }: { board: Board; id: string; age?: string; done?: boolean; selected?: boolean; title?: ReactNode; chips?: ReactNode[]; after?: ReactNode[]; onClick: () => void }) {
+export function BoardRecordRow({ board, id, age, done, selected, title, chips, after, without, onClick }: { board: Board; id: string; age?: string; done?: boolean; selected?: boolean; title?: ReactNode; chips?: ReactNode[]; after?: ReactNode[]; without?: string[]; onClick: () => void }) {
   const rec = findRecord(board, id);
+  // `without` drops record chips by kind ("project"), where a header already says it.
+  const own = recordChips(board, rec).filter((c) => !(without?.length && isValidElement(c) && without.includes(String(c.key))));
   return (
     <ListRow
       status={rowPriority(rec)}
       id={idWithStatus(board, id)}
       title={title ?? (rec ? rowTitle(rec.e) : id)}
-      meta={chipsMeta([...(chips ?? []), ...recordChips(board, rec), ...(after ?? [])])}
+      meta={chipsMeta([...(chips ?? []), ...own, ...(after ?? [])])}
       age={age}
       done={done}
       selected={selected}

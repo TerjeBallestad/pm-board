@@ -90,6 +90,8 @@ interface Row {
   title?: ReactNode;
   chips?: ReactNode[];
   done?: boolean;
+  /** Record chips to leave out: a plan under its project's header has no project chip. */
+  without?: string[];
   /** A plan task in progress: a task is no record, so it has a row of its own (TaskRow). */
   task?: { plan: Plan; task: Task };
 }
@@ -105,6 +107,7 @@ function DirectorRow({ row }: { row: Row }) {
       title={row.title}
       chips={row.chips}
       after={[boardChip(boardName(row.board))]}
+      without={row.without}
       age={shortTime(row.when)}
       done={row.done}
       onClick={() => navigate(row.href)}
@@ -327,7 +330,8 @@ export function DirectorView() {
         bySprint.set(key, [...(bySprint.get(key) ?? []), p]);
       }
       for (const [sid, ps] of bySprint) {
-        const rows = ps.map((p) => planRow(b, p)).sort((x, y) => newest(x.when, y.when));
+        // Under its project's header, a plan row needs no project chip.
+        const rows = ps.map((p) => ({ ...planRow(b, p), without: sid ? ['project'] : undefined })).sort((x, y) => newest(x.when, y.when));
         const prog = ps.map(taskProgress).reduce((a, x) => ({ done: a.done + x.done, total: a.total + x.total }), { done: 0, total: 0 });
         projects.push({ key: `${b.slug}:${sid || 'none'}`, board: b, sprint: sid ? b.sprints.find((x) => x.id === sid)! : null, plans: rows, ...prog, when: rows[0]?.when });
       }

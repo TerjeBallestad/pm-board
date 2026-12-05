@@ -21,8 +21,12 @@ const npgsql = `Host=${u.hostname};Port=${u.port || 5432};Database=${u.pathname.
 const env = { ...process.env, ConnectionStrings__pmboard: npgsql, Logging__LogLevel__Default: 'Warning' };
 const project = here('../../server/src/PmBoard.Api');
 
-const imp = spawnSync('dotnet', ['run', '--no-launch-profile', '--project', project, '--', 'import', here('./fixture.json')], { env, stdio: 'inherit' });
-if (imp.status !== 0) process.exit(imp.status ?? 1);
+// Two boards: the fixture board, and a second one the director view (pm's home, TASK-045) reads
+// across. The specs of one board's views use only the first.
+for (const fixture of ['./fixture.json', './fixture-director.json']) {
+  const imp = spawnSync('dotnet', ['run', '--no-launch-profile', '--project', project, '--', 'import', here(fixture)], { env, stdio: 'inherit' });
+  if (imp.status !== 0) process.exit(imp.status ?? 1);
+}
 
 const server = spawn('dotnet', ['run', '--no-build', '--no-launch-profile', '--project', project, '--webroot', here('../dist')], {
   env: { ...env, ASPNETCORE_URLS: 'http://localhost:5199' },

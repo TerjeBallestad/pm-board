@@ -1,0 +1,67 @@
+{
+  "format": "pm-v0-export",
+  "board": {
+    "slug": "e2e-two",
+    "name": "Second Board",
+    "config": {
+      "stages": ["inbox", "exploring", "sdd", "planned", "done"],
+      "claimTtlHours": 4,
+      "entityTypes": {
+        "SB": { "label": "Issue" },
+        "DD": { "label": "Decision", "sweep": false },
+        "TERM": { "label": "Term", "frontier": false, "sweep": false }
+      },
+      "commands": { "ticket": { "default": "/work {id}" } }
+    }
+  },
+  "items": [
+    { "id": "SB-101", "type": "issue", "title": "The gadget crashes on start", "stage": "inbox", "priority": "urgent", "blockedBy": [],
+      "createdAt": "2026-11-03T10:00:00.000Z", "updatedAt": "2026-11-03T10:00:00.000Z" },
+    { "id": "SB-102", "type": "issue", "title": "Polish the gadget's edges", "stage": "inbox", "priority": "normal", "blockedBy": [],
+      "nextUp": { "reason": "small and ready" },
+      "createdAt": "2026-11-02T10:00:00.000Z", "updatedAt": "2026-11-02T10:00:00.000Z" },
+    { "id": "SB-103", "type": "issue", "title": "Explore gadget one", "stage": "inbox", "exploring": true, "blockedBy": [],
+      "createdAt": "2026-10-23T10:00:00.000Z", "updatedAt": "2026-10-23T10:00:00.000Z" },
+    { "id": "SB-104", "type": "issue", "title": "Explore gadget two", "stage": "inbox", "exploring": true, "blockedBy": [],
+      "createdAt": "2026-10-24T10:00:00.000Z", "updatedAt": "2026-10-24T10:00:00.000Z" },
+    { "id": "SB-105", "type": "issue", "title": "Explore gadget three", "stage": "inbox", "exploring": true, "blockedBy": [],
+      "createdAt": "2026-10-25T10:00:00.000Z", "updatedAt": "2026-10-25T10:00:00.000Z" },
+    { "id": "SB-106", "type": "issue", "title": "Explore gadget four", "stage": "inbox", "exploring": true, "blockedBy": [],
+      "createdAt": "2026-10-26T10:00:00.000Z", "updatedAt": "2026-10-26T10:00:00.000Z" },
+    { "id": "SB-107", "type": "issue", "title": "Explore gadget five", "stage": "inbox", "exploring": true, "blockedBy": [],
+      "createdAt": "2026-10-27T10:00:00.000Z", "updatedAt": "2026-10-27T10:00:00.000Z" },
+    { "id": "SB-108", "type": "issue", "title": "Explore gadget six", "stage": "inbox", "exploring": true, "blockedBy": [],
+      "createdAt": "2026-10-28T10:00:00.000Z", "updatedAt": "2026-10-28T10:00:00.000Z" },
+    { "id": "SB-109", "type": "issue", "title": "Explore gadget seven", "stage": "inbox", "exploring": true, "blockedBy": [],
+      "createdAt": "2026-10-29T10:00:00.000Z", "updatedAt": "2026-10-29T10:00:00.000Z" },
+    { "id": "SB-110", "type": "issue", "title": "Ship the gadget box", "stage": "done", "blockedBy": [],
+      "createdAt": "2026-10-20T10:00:00.000Z", "updatedAt": "2026-11-05T08:00:00.000Z", "doneAt": "2026-11-05T08:00:00.000Z" },
+    { "id": "SB-111", "type": "issue", "title": "Draw the first gadget", "stage": "done", "blockedBy": [],
+      "createdAt": "2026-09-20T10:00:00.000Z", "updatedAt": "2026-10-01T10:00:00.000Z", "doneAt": "2026-10-01T10:00:00.000Z" },
+    { "id": "SB-112", "type": "issue", "title": "Wire the gadget's lamp", "stage": "inbox", "blockedBy": [],
+      "assignee": "coder: build the lamp", "assignedAt": "2026-11-05T11:00:00.000Z",
+      "createdAt": "2026-11-01T10:00:00.000Z", "updatedAt": "2026-11-05T11:00:00.000Z" }
+  ],
+  "designs": [],
+  "plans": [
+    { "id": "PLAN-101", "title": "Build the gadget", "stage": "planned", "sprintId": "SPRINT-101",
+      "tasks": [
+        { "id": "TASK-101", "title": "Task 1: cut the parts", "status": "done",
+          "progressNotes": [ { "text": "parts cut", "timestamp": "2026-11-04T09:00:00.000Z" } ] },
+        { "id": "TASK-102", "title": "Task 2: glue the parts", "status": "in_progress",
+          "progressNotes": [ { "text": "glue drying", "timestamp": "2026-11-05T09:00:00.000Z" } ] },
+        { "id": "TASK-103", "title": "Task 3: test the gadget", "status": "pending" } ],
+      "createdAt": "2026-10-30T10:00:00.000Z", "updatedAt": "2026-11-05T09:00:00.000Z" },
+    { "id": "PLAN-102", "title": "Tidy the workshop", "stage": "planned",
+      "tasks": [ { "id": "TASK-104", "title": "Task 1: sweep the floor", "status": "pending" } ],
+      "createdAt": "2026-10-30T10:00:00.000Z", "updatedAt": "2026-10-30T10:00:00.000Z" }
+  ],
+  "sprints": [ { "id": "SPRINT-101", "name": "Gadget project", "problemStatement": "A gadget that works", "status": "active",
+    "createdAt": "2026-10-20T12:00:00.000Z" } ],
+  "milestones": [],
+  "archive": { "items": [ { "id": "SB-120", "type": "issue", "title": "A forgotten gizmo", "stage": "inbox", "body": "Never built." } ],
+               "designs": [], "archivedAt": { "SB-120": "2026-10-01T00:00:00.000Z" } },
+  "quarantined": [],
+  "sidecarTests": {},
+  "notRead": []
+}

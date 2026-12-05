@@ -196,7 +196,10 @@ and never writes into a folder that exists.
   the client to load the board again.
 - `/api/...`: an unknown API path is 404, never the client. A request that is not a GET needs a
   token first, so there it is 401.
-- Any other path serves the client, so `/<slug>` opens that board.
+- Any other path serves the client, so `/<slug>` opens that board. `/` is the director view
+  (DD-043, TASK-045): one page across every board, with what needs you, projects, what is in
+  progress, next up, exploring and what is done, and a search that reaches each board's archive.
+  The client reads it from `/api/boards`, each board's lists and its `/needs`.
 
 ## Tokens
 
