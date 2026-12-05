@@ -142,7 +142,7 @@ export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch 
     const last = lastActivity(p);
     const keep = keepPlans.includes(p.id);
     const quiet = last !== null && now - Date.parse(last) > PLAN_DAYS * DAY;
-    return { id: p.id, title: p.title, stage: p.stage, last, close: quiet && !keep, why: keep ? 'kept by Terje' : last === null ? 'no time' : quiet ? 'quiet' : 'recent' };
+    return { id: p.id, title: p.title, stage: p.stage, updatedAt: p.updatedAt ?? null, last, close: quiet && !keep, why: keep ? 'kept by Terje' : last === null ? 'no time' : quiet ? 'quiet' : 'recent' };
   });
   const closing = new Set(plans.filter((p) => p.close).map((p) => p.id));
   const openBefore = (board.plans ?? []).filter(isOpen);
@@ -159,6 +159,8 @@ export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch 
     for (const k of d.itemIds ?? []) if (!planViaDesign.has(k)) planViaDesign.set(k, plan);
   }
 
+  // board.rawItems (GET items, not derived) holds the exploring flag as stored, for the audit log.
+  const rawFlag = board.rawItems ? new Set(board.rawItems.filter((i) => i.exploring === true).map((i) => i.id)) : null;
   const items = [];
   const unknownPrefixes = [];
   const unknownPriorities = [];
@@ -244,7 +246,17 @@ export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch 
     items.push({
       id: item.id,
       // What a patch replaces, for the audit log: enough to undo it through the API.
-      before: { title: item.title, type: item.type, priority: item.priority ?? null, stage: item.stage, labels: item.labels ?? [], exploring: item.stage === 'exploring' ? null : !!item.exploring, related: item.related ?? [] },
+      before: {
+        title: item.title,
+        type: item.type,
+        priority: item.priority ?? null,
+        stage: item.stage,
+        labels: item.labels ?? [],
+        // The flag as stored (a plain read): ?derived=true also says true for the exploring stage.
+        exploring: rawFlag ? rawFlag.has(item.id) : item.stage === 'exploring' ? null : !!item.exploring,
+        related: item.related ?? [],
+        updatedAt: item.updatedAt ?? null,
+      },
       patch: Object.keys(patch).length ? patch : null,
       notes,
       state,
@@ -325,4 +337,62 @@ export function counts(plan, liveDesigns) {
     unknownPriorities: plan.unknownPriorities.length,
     stateMismatch: plan.stateMismatch.length,
   };
+}
+
+/**
+ * Each item's last touch for the expiry. `state` is the state file of an earlier --apply: each
+ * item's touch before the migration first wrote (touched), and the touch the migration's own patch
+ * gave it (migrated). The original counts while the item's touch is one of those two. Any other
+ * touch is a person's, after the first run, and counts as it is: a stale state file must not
+ * archive an item somebody touched since.
+ */
+export function touchMap(items, state) {
+  return Object.fromEntries(
+    items.map((i) => {
+      const now = i.updatedAt ?? i.createdAt ?? null;
+      const before = state?.touched?.[i.id];
+      if (before === undefined) return [i.id, now];
+      return [i.id, now === before || now === state.migrated?.[i.id] ? before : now];
+    }),
+  );
+}
+
+/** What a dry run shows for one board, kept in its plan file: --apply writes only this. */
+export function reviewed(plan) {
+  return {
+    patches: plan.patches.map((p) => ({ id: p.id, body: p.body })),
+    closePlans: plan.closePlans,
+    archiveDesigns: plan.archiveDesigns,
+    captures: plan.captures.map((c) => c.id),
+    heap: plan.heap,
+    expire: plan.expire,
+  };
+}
+
+const canon = (v) =>
+  Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v;
+
+/**
+ * The writes in `plan` that the reviewed dry run (`seen`, from reviewed()) did not show: a patch
+ * it did not have or with another body, a plan, design, capture or archive it did not list. A
+ * rerun after a partial failure writes a part of the reviewed plan, so it passes. Empty: apply.
+ */
+export function unreviewed(plan, seen) {
+  const now = reviewed(plan);
+  if (!seen) {
+    const n = now.patches.length + now.closePlans.length + now.archiveDesigns.length + now.captures.length + now.heap.length + now.expire.length;
+    return n ? [`${plan.slug}: not in the plan file, and ${n} writes`] : [];
+  }
+  const out = [];
+  const bodies = new Map(seen.patches.map((p) => [p.id, JSON.stringify(canon(p.body))]));
+  for (const p of now.patches) {
+    if (!bodies.has(p.id)) out.push(`${plan.slug}: patch ${p.id} ${JSON.stringify(p.body)} was not in the dry run`);
+    else if (bodies.get(p.id) !== JSON.stringify(canon(p.body))) out.push(`${plan.slug}: patch ${p.id} is ${JSON.stringify(p.body)} now, ${bodies.get(p.id)} in the dry run`);
+  }
+  for (const what of ['closePlans', 'archiveDesigns', 'captures', 'heap', 'expire']) {
+    const ok = new Set(seen[what] ?? []);
+    const extra = now[what].filter((id) => !ok.has(id));
+    if (extra.length) out.push(`${plan.slug}: ${what} ${extra.join(' ')} not in the dry run`);
+  }
+  return out;
 }

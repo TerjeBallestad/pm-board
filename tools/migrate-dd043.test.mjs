@@ -8,12 +8,13 @@
 // migrated again to see that the second run writes nothing. Build the server first.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lastActivity, mapPriority, planBoard, splitTitle } from './migrate-dd043-plan.mjs';
+import { lastActivity, mapPriority, planBoard, reviewed, splitTitle, touchMap, unreviewed } from './migrate-dd043-plan.mjs';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const NOW = '2026-06-01T12:00:00.000Z';
@@ -131,6 +132,109 @@ test('an open plan quiet for 30 days is closed, and its items and design follow'
   assert.deepEqual(odd.stateMismatch, [{ id: 'SB-007', server: 'active', tool: 'backlog' }]);
 });
 
+test('age: the touch from before the first run, unless a person touched the item since', () => {
+  const state = { touched: { 'SB-001': OLD, 'SB-002': OLD, 'SB-003': OLD }, migrated: { 'SB-001': NEW, 'SB-003': NEW } };
+  const items = [
+    item('SB-001', { updatedAt: NEW }), // the migration's own patch
+    item('SB-002', { updatedAt: NEW }), // a person, after the first run: no patch of the migration
+    item('SB-003', { updatedAt: NOW }), // patched by the migration, then touched by a person
+    item('SB-004', { updatedAt: NEW }), // new since the first run
+    item('SB-005', { updatedAt: undefined, createdAt: OLD }),
+  ];
+  assert.deepEqual(touchMap(items, state), { 'SB-001': OLD, 'SB-002': NEW, 'SB-003': NOW, 'SB-004': NEW, 'SB-005': OLD });
+  assert.deepEqual(touchMap(items, null)['SB-001'], NEW);
+});
+
+test('--apply writes only what the reviewed dry run showed', () => {
+  const board = { slug: 'b', config: {}, items: [item('SB-001'), item('SB-002', { title: '[bug] x', updatedAt: NEW })], designs: [{ id: 'SDD-001' }], plans: [], captures: [] };
+  const plan = planBoard(board, { now: Date.parse(NOW) });
+  const seen = reviewed(plan);
+  assert.deepEqual([seen.expire, seen.heap, seen.captures, seen.archiveDesigns], [['SB-001'], ['SB-002'], ['SB-002'], ['SDD-001']]);
+  assert.deepEqual(unreviewed(plan, seen), []);
+  // A rerun after a partial failure: what is left is part of the plan.
+  assert.deepEqual(unreviewed({ ...plan, patches: [], captures: [], archiveDesigns: [] }, seen), []);
+  // A day later SB-002 is old too: it would expire, and the dry run did not say so.
+  const later = planBoard(board, { now: Date.parse('2026-06-10T12:00:00.000Z') });
+  assert.deepEqual(unreviewed(later, seen), ['b: expire SB-002 not in the dry run']);
+  // The item changed: another patch.
+  const changed = planBoard({ ...board, items: [item('SB-001'), item('SB-002', { title: '[perf] x', updatedAt: NEW })] }, { now: Date.parse(NOW) });
+  assert.match(unreviewed(changed, seen)[0], /^b: patch SB-002 is .*"perf".* in the dry run$/);
+  // A board the plan file does not have.
+  assert.deepEqual(unreviewed(plan, undefined), ['b: not in the plan file, and 5 writes']);
+});
+
+/** A board server that answers reads and refuses the second item patch. */
+function fakeServer(board) {
+  const writes = [];
+  const srv = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const send = (status, o) => {
+        res.writeHead(status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(o));
+      };
+      const path = req.url.replace(/^\/api\/boards\/b/, '');
+      if (req.method === 'GET') {
+        if (req.url === '/api/boards') return send(200, [{ slug: 'b' }]);
+        const reads = { '/config': board.config, '/items?derived=true': board.items, '/items': board.items, '/designs': board.designs, '/plans': board.plans, '/captures?all=true': [] };
+        return path in reads ? send(200, reads[path]) : send(404, { error: 'Not found' });
+      }
+      writes.push(`${req.method} ${path}`);
+      if (req.method === 'PATCH' && writes.filter((w) => w.startsWith('PATCH /items/')).length === 2) return send(400, { error: 'no' });
+      return send(200, { updatedAt: new Date().toISOString(), archived: 0, ids: [] });
+    });
+  });
+  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ base: `http://127.0.0.1:${srv.address().port}`, writes, close: () => srv.close() })));
+}
+
+const runTool = (args, env = {}) =>
+  new Promise((ok) => {
+    const p = spawn(process.execPath, [here('./migrate-dd043.mjs'), ...args], { env: { ...process.env, PM_TOKEN: 't', ...env } });
+    let stdout = '';
+    let stderr = '';
+    p.stdout.on('data', (c) => (stdout += c));
+    p.stderr.on('data', (c) => (stderr += c));
+    p.on('close', (status) => ok({ status, stdout, stderr }));
+  });
+
+test('a refused write stops the run there, and a missing state file after writes stops it before any', async () => {
+  const board = {
+    config: {},
+    items: [item('SB-001', { title: '[bug] a' }), item('SB-002', { title: '[bug] b' }), item('SB-003', { title: '[bug] c' })],
+    designs: [{ id: 'SDD-001' }],
+    plans: [],
+  };
+  const fake = await fakeServer(board);
+  const out = mkdtempSync(join(tmpdir(), 'pm-migrate-fake-'));
+  try {
+    const common = ['--server', fake.base, '--out', out, '--now', NOW];
+    assert.equal((await runTool(['--apply', ...common])).stderr.trim(), 'migrate-dd043: --apply needs --plan <file>: the plan file of the dry run you reviewed');
+    assert.match((await runTool(['--board', 'nope', ...common])).stderr, /no board nope on /);
+    const dry = await runTool(common);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.deepEqual(fake.writes, [], 'a dry run writes nothing');
+    const planPath = /plan file: (.*)/.exec(dry.stdout)[1];
+    const r = await runTool(['--apply', '--plan', planPath, ...common]);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /PATCH \/api\/boards\/b\/items\/SB-002 .* -> 400: no/);
+    // The preflight, SB-001, SB-002 refused: nothing after it.
+    assert.deepEqual(fake.writes, ['POST /designs/archive', 'PATCH /items/SB-001', 'PATCH /items/SB-002']);
+    const state = JSON.parse(readFileSync(join(out, readdirSync(out).find((f) => f.startsWith('state-'))), 'utf8'));
+    assert.deepEqual([state.touched['SB-001'], Object.keys(state.migrated)], [OLD, ['SB-001']]);
+
+    // The state file is lost: the patches moved updatedAt, so a run now would misjudge ages.
+    rmSync(join(out, readdirSync(out).find((f) => f.startsWith('state-'))));
+    const lost = await runTool(['--apply', '--plan', planPath, ...common]);
+    assert.equal(lost.status, 1);
+    assert.match(lost.stderr, /b: no state file .* 1 earlier writes to it/s);
+    assert.equal(fake.writes.length, 3, 'nothing written');
+  } finally {
+    fake.close();
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
 // --- against a server ---
 
 const fm = (o) =>
@@ -232,7 +336,20 @@ test('the migration on a fixture board, applied twice', { skip: !pgUrl && 'set P
     const untouched = await api('GET', '/items/SB-003');
     assert.equal(untouched.title, '[task] Sort the entry list', 'a dry run writes nothing');
 
-    const first = run('--apply');
+    const planPath = /plan file: (.*)/.exec(dry.stdout)[1];
+    // Somebody touches an item the dry run would expire: it is young now, so the apply refuses.
+    await api('PATCH', '/items/SB-014', { priority: 'zzz' });
+    const stale = run('--apply', '--plan', planPath);
+    assert.equal(stale.status, 1);
+    assert.match(stale.stderr, /writes the dry run did not show; nothing written/);
+    assert.match(stale.stderr, /heap SB-014 not in the dry run/);
+    assert.deepEqual(readdirSync(out).filter((f) => f.startsWith('apply-') || f.startsWith('state-')), [], 'nothing written, no state file');
+    // A new dry run shows it: SB-014 goes to the heap now.
+    const dry2 = run();
+    const plan2 = /plan file: (.*)/.exec(dry2.stdout)[1];
+    assert.match(dry2.stdout, /heap: .*SB-014/);
+
+    const first = run('--apply', '--plan', plan2);
     assert.equal(first.status, 0, first.stderr);
     assert.match(first.stdout, /a second run would write 0/);
 
@@ -270,7 +387,7 @@ test('the migration on a fixture board, applied twice', { skip: !pgUrl && 'set P
     // Newer items: a capture each, and the item in the archive.
     assert.deepEqual([archived['SB-004'].labels, archived['GAP-001'].type, archived['GAP-001'].labels], [['polish'], 'issue', ['bug']]);
     const heap = await api('GET', '/captures');
-    assert.deepEqual(heap.map((c) => c.text.split('\n')[0].slice(0, 16)), ['Re-file GAP-001 ', 'Re-file SB-004 (']);
+    assert.deepEqual(heap.map((c) => c.text.split('\n')[0].slice(0, 16)), ['Re-file GAP-001 ', 'Re-file SB-004 (', 'Re-file SB-014 (']);
     assert.match(heap[1].text, /Chips have no Norwegian text\n\nlabels: polish\n\nSpotted in the week view\./);
     assert.equal(heap[1].session, 'dd043-migration');
 
@@ -283,19 +400,29 @@ test('the migration on a fixture board, applied twice', { skip: !pgUrl && 'set P
     const done = log.filter((l) => l.phase === 'done' && l.board === slug);
     assert.ok(done.length >= 15 && done.every((l) => l.status < 300));
     const sb1 = done.find((l) => l.path.endsWith('/items/SB-001'));
-    assert.equal(sb1.before.title, '[grill] Should a frozen week show its chip?');
+    assert.deepEqual([sb1.before.title, sb1.before.updatedAt], ['[grill] Should a frozen week show its chip?', '2026-05-01T10:00:00.000Z']);
+    // The state file knows the touch of the migration's own patch, as a read gives it.
+    const state = JSON.parse(readFileSync(join(out, readdirSync(out).find((f) => f.startsWith('state-'))), 'utf8'));
+    assert.equal(state.migrated['SB-001'], live['SB-001'].updatedAt);
+    assert.equal(state.touched['SB-001'], '2026-05-01T10:00:00.000Z');
 
     // A second run writes nothing but the preflight.
-    const second = run('--apply');
+    const second = run('--apply', '--plan', plan2);
     assert.equal(second.status, 0, second.stderr);
     const logs = readdirSync(out).filter((f) => f.startsWith('apply-')).sort();
     const log2 = readFileSync(join(out, logs.at(-1)), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(log2.filter((l) => l.board === slug), []);
-    assert.equal((await api('GET', '/captures')).length, 2);
+    assert.equal((await api('GET', '/captures')).length, 3);
 
-    // A refused write stops the run and names it.
+    // A person retitles SB-001 after the run: the old plan file does not cover the new patch.
     await api('PATCH', '/items/SB-001', { title: '[task] Again' });
-    const bad = spawnSync(process.execPath, [here('./migrate-dd043.mjs'), '--server', v1.base, '--board', slug, '--now', NOW, '--out', out, '--apply'], {
+    const third = run('--apply', '--plan', plan2);
+    assert.equal(third.status, 1);
+    assert.match(third.stderr, /patch SB-001 is \{"title":"Again"\} now/);
+
+    // A new dry run, and a wrong token: the preflight write is refused, and the run stops there.
+    const plan3 = /plan file: (.*)/.exec(run().stdout)[1];
+    const bad = spawnSync(process.execPath, [here('./migrate-dd043.mjs'), '--server', v1.base, '--board', slug, '--out', out, '--apply', '--plan', plan3], {
       env: { ...process.env, PM_TOKEN: 'pmb_wrong' },
       encoding: 'utf8',
     });
