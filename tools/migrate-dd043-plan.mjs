@@ -1,59 +1,64 @@
 // The DD-043 migration's rules, as pure functions: given one board as the API reads it, what to
 // write. migrate-dd043.mjs reads the board, prints this plan (dry run) or applies it.
 //
-// Per live item: a known [word] title prefix becomes a label and leaves the title; a concern or a
-// gap becomes an issue with a label (the key stays); an old priority word becomes urgent, high,
-// normal or low; an open item in the exploring stage, or labelled grill or probe, gets the exploring
-// flag; the stages exploring, sdd and planned become inbox (states are derived now, DD-043 opinion
-// 8). Designs go to the archive, except one an open plan names in sddId. Then the backlog: an open
-// issue in no plan that nobody touched for 14 days goes to the archive; a newer one goes to the
-// triage heap as a capture and to the archive, so triage can file it again with better words.
+// Plans: an open plan with no activity for 30 days is closed (stage closed), except the ones Terje
+// keeps. Then the items, against the plans that stay open. A known [word] title prefix becomes a
+// label and leaves the title; a concern or a gap becomes an issue with a label (the key stays); an
+// old priority word becomes urgent, high, normal or low; an open item in the exploring stage, or
+// labelled grill or probe, gets the exploring flag; the stages exploring, sdd and planned become
+// inbox (states are derived now, DD-043 opinion 8). Designs go to the archive, except one an open
+// plan names in sddId. Then the backlog: an issue in no open plan that nobody touched for 14 days
+// (an exploring one: 60) goes to the archive; a newer one that is not exploring goes to the triage
+// heap as a capture and to the archive, so triage can file it again with better words. The mappings
+// are Terje's rulings of 5 Dec 2026 (a comment on DD-043).
 
 export const DAYS = 14;
+/** Exploring items expire after 60 days untouched (Terje, 5 Dec 2026). The server's rule too. */
+export const EXPLORING_DAYS = 60;
+/** An open plan with no activity for this many days is closed. */
+export const PLAN_DAYS = 30;
+/** Open plans that stay open whatever their age (Terje, 5 Dec 2026: both are active now). */
+export const KEEP_PLANS = { 'pm-board-cli': ['PLAN-005', 'PLAN-007'] };
 export const SESSION = 'dd043-migration';
 
 /** cli/triage/TRIAGE.md's label set. */
 export const LABELS = ['bug', 'security', 'perf', 'debt', 'polish', 'idea', 'research', 'grill', 'probe'];
 
-/**
- * Title prefix word (lowercase) to labels. `proposed` marks a mapping that is not in TRIAGE.md's
- * words: Terje confirms it before the live run. A word not here stays in the title and is listed.
- */
+/** Title prefix word (lowercase) to labels. A word not here stays in the title and is listed. */
 export const PREFIXES = {
   // An issue is work by default: [task] says nothing a label would.
   task: { labels: [] },
   ...Object.fromEntries(LABELS.map((l) => [l, { labels: [l] }])),
-  feature: { labels: ['idea'], proposed: true },
-  defect: { labels: ['bug'], proposed: true },
-  fix: { labels: ['bug'], proposed: true },
-  robustness: { labels: ['bug'], proposed: true },
-  gap: { labels: ['bug'], proposed: true },
+  feature: { labels: ['idea'] },
+  defect: { labels: ['bug'] },
+  fix: { labels: ['bug'] },
+  robustness: { labels: ['bug'] },
+  gap: { labels: ['bug'] },
 };
 
 /** Item type to the label it keeps as an issue (DD-043 opinion 10: concerns and gaps go). */
-export const TYPES = {
-  concern: { label: 'research', proposed: true },
-  gap: { label: 'bug', proposed: true },
-};
+export const TYPES = { concern: 'research', gap: 'bug' };
 
-/** Old priority word (lowercase) to DD-043's four. TRIAGE.md names critical, medium and feature. */
+/** Old priority word (lowercase) to DD-043's four. */
 export const PRIORITIES = {
-  critical: { to: 'urgent' },
-  medium: { to: 'normal' },
-  feature: { to: 'low' },
+  critical: 'urgent',
+  medium: 'normal',
+  feature: 'low',
   // DD-043 opinion 9: low is an idea or polish.
-  polish: { to: 'low', proposed: true },
-  flavor: { to: 'low', proposed: true },
-  p1: { to: 'high', proposed: true },
-  p2: { to: 'normal', proposed: true },
+  polish: 'low',
+  flavor: 'low',
+  p1: 'high',
+  p2: 'normal',
   // Categories, not priorities: normal is the default.
-  balance: { to: 'normal', proposed: true },
-  robustness: { to: 'normal', proposed: true },
-  task: { to: 'normal', proposed: true },
+  balance: 'normal',
+  robustness: 'normal',
+  task: 'normal',
 };
 const PRIORITY_WORDS = ['urgent', 'high', 'normal', 'low'];
 
 const PREFIX = /^\s*\[([A-Za-z][\w-]*)\]\s*[:\-–—]?\s*/;
+const KEY = /\b[A-Z]+-\d+\b/g; // States.cs and the client: whole ASCII keys
+const DAY = 86400000;
 
 /** Strips known [word] prefixes from the front of a title. Stops at the first unknown one. */
 export function splitTitle(title) {
@@ -61,7 +66,6 @@ export function splitTitle(title) {
   const labels = [];
   const words = [];
   let unknown = null;
-  let proposed = false;
   for (;;) {
     const m = PREFIX.exec(rest);
     if (!m) break;
@@ -75,23 +79,49 @@ export function splitTitle(title) {
     if (!next.trim()) break; // a title that is only a prefix keeps it
     words.push(word);
     labels.push(...rule.labels);
-    proposed ||= !!rule.proposed;
     rest = next;
   }
-  return { title: rest, labels, words, unknown, proposed };
+  return { title: rest, labels, words, unknown };
 }
 
-/** The priority to write, or undefined to leave it. `unknown` names a word with no rule. */
+/** The priority to write (`to`), or nothing to leave it. `unknown` names a word with no rule. */
 export function mapPriority(p) {
   if (p === null || p === undefined || p === '') return {};
   const w = String(p).toLowerCase();
   if (PRIORITY_WORDS.includes(w)) return w === p ? {} : { to: w };
-  const rule = PRIORITIES[w];
-  return rule ? { to: rule.to, proposed: !!rule.proposed } : { unknown: String(p) };
+  return PRIORITIES[w] ? { to: PRIORITIES[w] } : { unknown: String(p) };
 }
 
 const uniq = (a) => [...new Set(a)];
 const touched = (i) => i.updatedAt ?? i.createdAt ?? null;
+const isOpen = (p) => p.stage !== 'done' && p.stage !== 'closed';
+
+/** A plan's last activity: its own times and its tasks' progress notes. A task write touches the plan. */
+export function lastActivity(plan) {
+  const times = [plan.updatedAt, plan.createdAt];
+  for (const t of plan.tasks ?? []) {
+    times.push(t.updatedAt, t.createdAt);
+    for (const n of t.progressNotes ?? []) times.push(n.timestamp ?? n.createdAt);
+  }
+  const ms = times.filter(Boolean).map((x) => Date.parse(x)).filter((x) => !Number.isNaN(x));
+  return ms.length ? new Date(Math.max(...ms)).toISOString() : null;
+}
+
+/** The open plan an item works under among `plans`, as BoardFacts.ActivePlan answers it. */
+function planIndex(plans) {
+  const tasks = new Map();
+  const named = new Map();
+  for (const p of [...plans].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    for (const t of p.tasks ?? []) {
+      if (t.status === 'done') continue;
+      tasks.set(t.id, p.id);
+      const steps = Array.isArray(t.steps) ? t.steps.join('\n') : t.steps ?? '';
+      for (const m of [t.title, t.description, steps, t.verification].join('\n').matchAll(KEY)) if (!named.has(m[0])) named.set(m[0], p.id);
+    }
+  }
+  const open = new Set(plans.map((p) => p.id));
+  return (item) => (item.taskId && tasks.get(item.taskId)) || named.get(item.id) || (item.related ?? []).find((r) => open.has(r)) || null;
+}
 
 /**
  * The plan for one board. `board`: { slug, config, items (GET items?derived=true), designs, plans,
@@ -99,15 +129,28 @@ const touched = (i) => i.updatedAt ?? i.createdAt ?? null;
  * touched before the migration first wrote to it (the state file), so a rerun after a partial
  * failure judges age as the first run did.
  */
-export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch = {} } = {}) {
+export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch = {}, keepPlans = KEEP_PLANS[board.slug] ?? [] } = {}) {
   const entityTypes = board.config?.entityTypes ?? {};
   const permanent = new Set(
     Object.entries(entityTypes)
       .filter(([, m]) => m && m.sweep === false)
       .map(([prefix, m]) => String(m.label ?? prefix).toLowerCase()),
   );
-  const openPlans = (board.plans ?? []).filter((p) => p.stage !== 'done' && p.stage !== 'closed');
-  const sddOfOpenPlan = new Map(openPlans.filter((p) => p.sddId).map((p) => [p.sddId, p.id]));
+
+  // Plans first: what stays open decides what is active, which designs stay and what expires.
+  const plans = (board.plans ?? []).filter(isOpen).map((p) => {
+    const last = lastActivity(p);
+    const keep = keepPlans.includes(p.id);
+    const quiet = last !== null && now - Date.parse(last) > PLAN_DAYS * DAY;
+    return { id: p.id, title: p.title, stage: p.stage, last, close: quiet && !keep, why: keep ? 'kept by Terje' : last === null ? 'no time' : quiet ? 'quiet' : 'recent' };
+  });
+  const closing = new Set(plans.filter((p) => p.close).map((p) => p.id));
+  const openBefore = (board.plans ?? []).filter(isOpen);
+  const openAfter = openBefore.filter((p) => !closing.has(p.id));
+  const activeBefore = planIndex(openBefore);
+  const activeAfter = planIndex(openAfter);
+
+  const sddOfOpenPlan = new Map(openAfter.filter((p) => p.sddId).map((p) => [p.sddId, p.id]));
   // An item in an open plan's design works under that plan: related gets the plan, so it reads active.
   const planViaDesign = new Map();
   for (const d of board.designs ?? []) {
@@ -119,31 +162,35 @@ export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch 
   const items = [];
   const unknownPrefixes = [];
   const unknownPriorities = [];
+  const stateMismatch = [];
   for (const item of board.items ?? []) {
     const patch = {};
     const notes = [];
     const open = item.stage !== 'done';
     let labels = [...(item.labels ?? [])];
 
+    // This tool's reading of the state must be the server's before any plan closes.
+    const stateBefore = !open ? 'done' : activeBefore(item) ? 'active' : 'backlog';
+    if (item.state && item.state !== stateBefore) stateMismatch.push({ id: item.id, server: item.state, tool: stateBefore });
+
     const t = splitTitle(item.title);
     if (t.words.length) {
       patch.title = t.title;
       labels.push(...t.labels);
-      notes.push(`prefix ${t.words.map((w) => `[${w}]`).join(' ')}${t.proposed ? ' (proposed)' : ''}`);
+      notes.push(`prefix ${t.words.map((w) => `[${w}]`).join(' ')}`);
     }
     if (t.unknown) unknownPrefixes.push({ id: item.id, word: t.unknown, title: item.title });
 
-    const retype = TYPES[item.type];
-    if (retype) {
+    if (TYPES[item.type]) {
       patch.type = 'issue';
-      labels.push(retype.label);
-      notes.push(`${item.type} -> issue${retype.proposed ? ' (proposed)' : ''}`);
+      labels.push(TYPES[item.type]);
+      notes.push(`${item.type} -> issue`);
     }
 
     const pr = mapPriority(item.priority);
     if (pr.to) {
       patch.priority = pr.to;
-      notes.push(`priority ${item.priority} -> ${pr.to}${pr.proposed ? ' (proposed)' : ''}`);
+      notes.push(`priority ${item.priority} -> ${pr.to}`);
     }
     if (pr.unknown) unknownPriorities.push({ id: item.id, word: pr.unknown });
 
@@ -163,11 +210,11 @@ export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch 
       notes.push(`stage ${item.stage} -> inbox`);
     }
 
-    let activeAfter = item.state === 'active';
+    let state = !open ? 'done' : activeAfter(item) ? 'active' : 'backlog';
     const viaDesign = planViaDesign.get(item.id);
-    if (open && item.state === 'backlog' && viaDesign) {
+    if (state === 'backlog' && viaDesign) {
       patch.related = uniq([...(item.related ?? []), viaDesign]);
-      activeAfter = true;
+      state = 'active';
       notes.push(`related += ${viaDesign} (in its design)`);
     }
 
@@ -178,13 +225,21 @@ export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch 
     const urgent = priority === 'urgent' || priority === 'critical';
     const questions = (item.questions ?? []).length > 0;
     const nextUp = !!item.nextUp;
-    const backlog = item.state === 'backlog' && !activeAfter && !permanent.has(type);
+    const backlog = state === 'backlog' && !permanent.has(type);
     const at = originalTouch[item.id] ?? touched(item);
     let fate = 'kept';
     let spared = null;
     if (backlog) {
-      spared = exploring ? 'exploring' : urgent || questions ? 'needs you' : nextUp ? 'next up' : !at ? 'no time' : null;
-      if (!spared) fate = now - Date.parse(at) > days * 86400000 ? 'expire' : 'heap';
+      spared = urgent || questions ? 'needs you' : nextUp ? 'next up' : !at ? 'no time' : null;
+      if (!spared) {
+        const age = now - Date.parse(at);
+        if (exploring) {
+          if (age > Math.max(days, EXPLORING_DAYS) * DAY) fate = 'expire';
+          else spared = 'exploring';
+        } else {
+          fate = age > days * DAY ? 'expire' : 'heap';
+        }
+      }
     }
     items.push({
       id: item.id,
@@ -192,20 +247,17 @@ export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch 
       before: { title: item.title, type: item.type, priority: item.priority ?? null, stage: item.stage, labels: item.labels ?? [], exploring: item.stage === 'exploring' ? null : !!item.exploring, related: item.related ?? [] },
       patch: Object.keys(patch).length ? patch : null,
       notes,
-      state: item.state,
+      state,
+      lostPlan: stateBefore === 'active' && state === 'backlog',
       backlog,
+      exploring,
       spared,
       fate,
       touched: at,
     });
   }
 
-  const designs = (board.designs ?? []).map((d) => ({
-    id: d.id,
-    title: d.title,
-    stage: d.stage,
-    keep: sddOfOpenPlan.get(d.id) ?? null,
-  }));
+  const designs = (board.designs ?? []).map((d) => ({ id: d.id, title: d.title, stage: d.stage, keep: sddOfOpenPlan.get(d.id) ?? null }));
 
   const markers = new Set(
     (board.captures ?? []).map((c) => /^Re-file ([A-Z]+-\d+) \(DD-043 migration\)/.exec(c.text ?? '')?.[1]).filter(Boolean),
@@ -217,6 +269,8 @@ export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch 
 
   return {
     slug: board.slug,
+    plans,
+    closePlans: [...closing],
     items,
     patches: items.filter((i) => i.patch).map((i) => ({ id: i.id, body: i.patch, before: i.before })),
     archiveDesigns: designs.filter((d) => !d.keep).map((d) => d.id),
@@ -226,6 +280,7 @@ export function planBoard(board, { now = Date.now(), days = DAYS, originalTouch 
     expire: items.filter((i) => i.fate === 'expire').map((i) => i.id),
     unknownPrefixes,
     unknownPriorities,
+    stateMismatch,
   };
 }
 
@@ -250,6 +305,8 @@ export function counts(plan, liveDesigns) {
   const n = (f) => plan.items.filter(f).length;
   return {
     items: plan.items.length,
+    openPlans: plan.plans.length,
+    plansClosed: plan.closePlans.length,
     patched: plan.patches.length,
     relabelled: n((i) => i.patch?.labels),
     retitled: n((i) => i.patch?.title !== undefined),
@@ -258,6 +315,7 @@ export function counts(plan, liveDesigns) {
     exploring: n((i) => i.patch?.exploring),
     stage: n((i) => i.patch?.stage),
     linked: n((i) => i.patch?.related),
+    lostPlan: n((i) => i.lostPlan),
     designs: liveDesigns,
     designsArchived: plan.archiveDesigns.length,
     heap: plan.heap.length,
@@ -265,5 +323,6 @@ export function counts(plan, liveDesigns) {
     backlogLeft: n((i) => i.backlog && i.fate === 'kept'),
     unknownPrefixes: plan.unknownPrefixes.length,
     unknownPriorities: plan.unknownPriorities.length,
+    stateMismatch: plan.stateMismatch.length,
   };
 }

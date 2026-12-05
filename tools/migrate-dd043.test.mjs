@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mapPriority, planBoard, splitTitle } from './migrate-dd043-plan.mjs';
+import { lastActivity, mapPriority, planBoard, splitTitle } from './migrate-dd043-plan.mjs';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const NOW = '2026-06-01T12:00:00.000Z';
@@ -21,20 +21,21 @@ const OLD = '2026-01-01T10:00:00.000Z';
 const NEW = '2026-05-25T10:00:00.000Z';
 
 test('a title loses its known prefixes and keeps an unknown one', () => {
-  assert.deepEqual(splitTitle('[grill] Should X?'), { title: 'Should X?', labels: ['grill'], words: ['grill'], unknown: null, proposed: false });
+  assert.deepEqual(splitTitle('[grill] Should X?'), { title: 'Should X?', labels: ['grill'], words: ['grill'], unknown: null });
   assert.deepEqual(splitTitle('[TASK] [polish]: Sort the list').title, 'Sort the list');
   assert.deepEqual(splitTitle('[TASK] [polish]: Sort the list').labels, ['polish']);
-  assert.equal(splitTitle('[robustness] A pipe splits a row').proposed, true);
-  assert.deepEqual(splitTitle('[void] created in error'), { title: '[void] created in error', labels: [], words: [], unknown: 'void', proposed: false });
+  assert.deepEqual(splitTitle('[robustness] A pipe splits a row').labels, ['bug']);
+  assert.deepEqual(splitTitle('[void] created in error'), { title: '[void] created in error', labels: [], words: [], unknown: 'void' });
   assert.equal(splitTitle('[task]').title, '[task]', 'a title that is only a prefix keeps it');
   assert.equal(splitTitle('Fix [bug] in the middle').title, 'Fix [bug] in the middle');
 });
 
 test('old priority words map to the four, and unknown ones are named', () => {
-  assert.deepEqual(mapPriority('critical'), { to: 'urgent', proposed: false });
-  assert.deepEqual(mapPriority('medium'), { to: 'normal', proposed: false });
-  assert.deepEqual(mapPriority('feature'), { to: 'low', proposed: false });
-  assert.deepEqual(mapPriority('P1'), { to: 'high', proposed: true });
+  assert.deepEqual(mapPriority('critical'), { to: 'urgent' });
+  assert.deepEqual(mapPriority('medium'), { to: 'normal' });
+  assert.deepEqual(mapPriority('feature'), { to: 'low' });
+  assert.deepEqual(mapPriority('P1'), { to: 'high' });
+  assert.deepEqual(mapPriority('Flavor'), { to: 'low' });
   assert.deepEqual(mapPriority('High'), { to: 'high' });
   assert.deepEqual(mapPriority('high'), {});
   assert.deepEqual(mapPriority(null), {});
@@ -48,7 +49,7 @@ test('the expiry is judged with the new flags and the age from before the migrat
     slug: 'b',
     config: { entityTypes: { DD: { label: 'Decision', sweep: false } } },
     items: [
-      item('SB-001', { title: '[probe] How does it feel' }),
+      item('SB-001', { title: '[probe] How does it feel', updatedAt: '2026-04-15T12:00:00.000Z' }),
       item('SB-002', { priority: 'critical' }),
       item('SB-003'),
       item('SB-004', { updatedAt: NEW }),
@@ -57,6 +58,9 @@ test('the expiry is judged with the new flags and the age from before the migrat
       item('SB-006', { stage: 'done', state: 'done', title: '[grill] Old one' }),
       item('SB-007', { nextUp: { reason: 'r' } }),
       item('SB-008', { questions: ['Q-001'] }),
+      // Exploring: 60 days. SB-009 is 30 days old, SB-010 61.
+      item('SB-009', { title: '[grill] Young question', updatedAt: '2026-05-02T12:00:00.000Z' }),
+      item('SB-010', { exploring: true, updatedAt: '2026-03-31T11:00:00.000Z' }),
     ],
     designs: [],
     plans: [],
@@ -75,6 +79,8 @@ test('the expiry is judged with the new flags and the age from before the migrat
     'SB-006': 'done',
     'SB-007': 'next up',
     'SB-008': 'needs you',
+    'SB-009': 'exploring',
+    'SB-010': 'expire',
   });
   assert.equal(plan.items.find((i) => i.id === 'SB-006').patch.exploring, undefined, 'a done item is not exploring');
   assert.deepEqual(plan.captures.map((c) => c.id), ['SB-004']);
@@ -83,6 +89,46 @@ test('the expiry is judged with the new flags and the age from before the migrat
   const again = planBoard({ ...board, captures: [{ text: plan.captures[0].text }] }, { now: Date.parse(NOW), originalTouch: { 'SB-005': OLD } });
   assert.deepEqual(again.captures, []);
   assert.deepEqual(again.heap, ['SB-004']);
+});
+
+test('an open plan quiet for 30 days is closed, and its items and design follow', () => {
+  const task = (id, o = {}) => ({ id, title: id, status: 'pending', steps: [], progressNotes: [], ...o });
+  const board = {
+    slug: 'pm-board-cli',
+    config: {},
+    items: [
+      item('SB-001', { state: 'active' }),
+      item('SB-002', { state: 'active', related: ['PLAN-002'] }),
+      item('SB-003', { state: 'active', taskId: 'TASK-005' }),
+      item('SB-004', { state: 'backlog' }),
+    ],
+    designs: [{ id: 'SDD-001', itemIds: [] }, { id: 'SDD-002', itemIds: ['SB-004'] }],
+    plans: [
+      // Quiet since January: closed. Its task names SB-001, which then expires.
+      { id: 'PLAN-001', stage: 'planned', sddId: 'SDD-001', updatedAt: OLD, tasks: [task('TASK-001', { description: 'Fixes SB-001.' })] },
+      // The plan is old, but a progress note is 10 days old: recent.
+      { id: 'PLAN-002', stage: 'planned', sddId: 'SDD-002', updatedAt: OLD, tasks: [task('TASK-002', { progressNotes: [{ text: 'x', timestamp: '2026-05-22T12:00:00.000Z' }] })] },
+      // Old, but Terje keeps it.
+      { id: 'PLAN-005', stage: 'planned', updatedAt: OLD, tasks: [task('TASK-005')] },
+      { id: 'PLAN-009', stage: 'done', updatedAt: OLD, tasks: [] },
+    ],
+    captures: [],
+  };
+  const plan = planBoard(board, { now: Date.parse(NOW) });
+  assert.deepEqual(plan.stateMismatch, []);
+  assert.deepEqual(plan.plans.map((p) => [p.id, p.close, p.why]), [['PLAN-001', true, 'quiet'], ['PLAN-002', false, 'recent'], ['PLAN-005', false, 'kept by Terje']]);
+  assert.deepEqual(plan.closePlans, ['PLAN-001']);
+  assert.equal(lastActivity(board.plans[1]), '2026-05-22T12:00:00.000Z');
+  const by = Object.fromEntries(plan.items.map((i) => [i.id, i]));
+  assert.deepEqual([by['SB-001'].lostPlan, by['SB-001'].fate], [true, 'expire']);
+  assert.equal(by['SB-002'].state, 'active');
+  assert.equal(by['SB-003'].state, 'active');
+  // SB-004 is in the design of a plan that stays open: it is linked to it.
+  assert.deepEqual([by['SB-004'].state, by['SB-004'].patch.related], ['active', ['PLAN-002']]);
+  assert.deepEqual(plan.archiveDesigns, ['SDD-001']);
+  // A board's own state reading that differs from the server's is reported.
+  const odd = planBoard({ ...board, items: [item('SB-007', { state: 'active' })] }, { now: Date.parse(NOW) });
+  assert.deepEqual(odd.stateMismatch, [{ id: 'SB-007', server: 'active', tool: 'backlog' }]);
 });
 
 // --- against a server ---
@@ -112,8 +158,9 @@ function fixtureBoard(dir) {
   for (const f of ['items', 'designs', 'plans', 'archive', 'sprints', 'milestones']) mkdirSync(d(f), { recursive: true });
   writeFileSync(join(dir, 'pm.config.json'), JSON.stringify({ name: 'Migrate fixture', dataDir: 'data' }));
   const items = {
-    'SB-001': { title: '[grill] Should a frozen week show its chip?' },
+    'SB-001': { title: '[grill] Should a frozen week show its chip?', updatedAt: '2026-05-01T10:00:00.000Z' },
     'SB-002': { title: '[probe] How the door feels', stage: 'exploring' },
+    'SB-015': { title: 'Named by a quiet plan' },
     'SB-003': { title: '[task] Sort the entry list' },
     'SB-004': { title: '[polish] Chips have no Norwegian text', updatedAt: NEW, createdAt: NEW, body: 'Spotted in the week view.' },
     'SB-005': { title: '[void] created in error' },
@@ -137,9 +184,12 @@ function fixtureBoard(dir) {
   writeFileSync(d('designs/SDD-001.md'), design('SDD-001', 'Open plan design', 'sdd', ['SB-011']));
   writeFileSync(d('designs/SDD-002.md'), design('SDD-002', 'Old design', 'archived', ['SB-003']));
   writeFileSync(d('designs/SDD-003.md'), design('SDD-003', 'Done plan design', 'done', []));
+  writeFileSync(d('designs/SDD-004.md'), design('SDD-004', 'Quiet plan design', 'sdd', []));
   const task = (id, title, status, description = '') => ({ id, title, status, description, steps: [], verification: '', blockedBy: [], passes: status === 'done', progressNotes: [] });
   const plan = (id, title, stage, sddId, tasks) => JSON.stringify({ id, title, sddId, stage, context: {}, tasks, createdAt: OLD, updatedAt: OLD });
-  writeFileSync(d('plans/PLAN-001.json'), plan('PLAN-001', 'Open plan', 'planned', 'SDD-001', [task('TASK-001', 'Fix it', 'pending', 'Works on SB-010.')]));
+  const recent = { ...task('TASK-001', 'Fix it', 'pending', 'Works on SB-010.'), progressNotes: [{ text: 'started', timestamp: NEW }] };
+  writeFileSync(d('plans/PLAN-001.json'), plan('PLAN-001', 'Open plan', 'planned', 'SDD-001', [recent]));
+  writeFileSync(d('plans/PLAN-003.json'), plan('PLAN-003', 'Quiet plan', 'planned', 'SDD-004', [task('TASK-003', 'Old work', 'pending', 'Works on SB-015.')]));
   writeFileSync(d('plans/PLAN-002.json'), plan('PLAN-002', 'Done plan', 'done', 'SDD-003', [task('TASK-002', 'Old', 'done')]));
 }
 
@@ -175,7 +225,10 @@ test('the migration on a fixture board, applied twice', { skip: !pgUrl && 'set P
     assert.equal(dry.status, 0, dry.stderr);
     assert.match(dry.stdout, /unknown prefixes {4}void \(1: SB-005\)/);
     assert.match(dry.stdout, /unknown priorities {2}zzz \(1: SB-014\)/);
-    assert.match(dry.stdout, /designs archived {4}2 {2}\(kept: SDD-001 for PLAN-001\)/);
+    assert.match(dry.stdout, /designs archived {4}3 {2}\(kept: SDD-001 for PLAN-001\)/);
+    assert.match(dry.stdout, /close {2}PLAN-003 {2}last 2026-01-01 {2}quiet/);
+    assert.match(dry.stdout, /keep {3}PLAN-001 {2}last 2026-05-25 {2}recent/);
+    assert.doesNotMatch(dry.stdout, /WARNING/);
     const untouched = await api('GET', '/items/SB-003');
     assert.equal(untouched.title, '[task] Sort the entry list', 'a dry run writes nothing');
 
@@ -187,7 +240,7 @@ test('the migration on a fixture board, applied twice', { skip: !pgUrl && 'set P
     const archived = Object.fromEntries((await api('GET', '/items/archived')).map((i) => [i.id, i]));
     const pick = (i) => ({ title: i.title, type: i.type, labels: i.labels ?? [], priority: i.priority ?? null, stage: i.stage, exploring: i.exploring, state: i.state });
     assert.deepEqual(pick(live['SB-001']), { title: 'Should a frozen week show its chip?', type: 'issue', labels: ['grill'], priority: null, stage: 'inbox', exploring: true, state: 'backlog' });
-    assert.deepEqual(pick(live['SB-002']), { title: 'How the door feels', type: 'issue', labels: ['probe'], priority: null, stage: 'inbox', exploring: true, state: 'backlog' });
+    // SB-002 explored for over 60 days untouched: it expired (below).
     assert.equal(live['SB-007'].priority, 'urgent');
     assert.equal(live['SB-007'].needsYou, true);
     assert.ok(live['SB-008'] && live['SB-009'] && live['SB-010'], 'needs you, next up and active stay');
@@ -196,7 +249,7 @@ test('the migration on a fixture board, applied twice', { skip: !pgUrl && 'set P
     assert.deepEqual(pick(live['SB-012']), { title: 'Fixed long ago', type: 'issue', labels: ['bug'], priority: 'low', stage: 'done', exploring: false, state: 'done' });
     assert.equal(live['DD-001'].priority, 'normal');
     assert.ok(live['TERM-001'], 'terms never expire');
-    assert.deepEqual(Object.keys(live).sort(), ['DD-001', 'SB-001', 'SB-002', 'SB-007', 'SB-008', 'SB-009', 'SB-010', 'SB-011', 'SB-012', 'TERM-001']);
+    assert.deepEqual(Object.keys(live).sort(), ['DD-001', 'SB-001', 'SB-007', 'SB-008', 'SB-009', 'SB-010', 'SB-011', 'SB-012', 'TERM-001']);
 
     // Expired, and mapped first: a capture that brings one back finds it clean.
     assert.deepEqual(pick(archived['SB-003']), { title: 'Sort the entry list', type: 'issue', labels: [], priority: null, stage: 'inbox', exploring: undefined, state: undefined });
@@ -204,6 +257,12 @@ test('the migration on a fixture board, applied twice', { skip: !pgUrl && 'set P
     assert.deepEqual([archived['SB-013'].stage, archived['SB-013'].priority], ['inbox', 'high']);
     assert.deepEqual([archived['DC-001'].id, archived['DC-001'].type, archived['DC-001'].labels], ['DC-001', 'issue', ['research']]);
     assert.equal(archived['SB-005'].title, '[void] created in error');
+    assert.deepEqual([archived['SB-002'].labels, archived['SB-002'].stage, archived['SB-002'].exploring], [['probe'], 'inbox', true]);
+    // The quiet plan is closed and still readable; its design is archived and its item expired.
+    const quiet = await api('GET', '/plans/PLAN-003');
+    assert.deepEqual([quiet.stage, quiet.tasks.length], ['closed', 1]);
+    assert.equal((await api('GET', '/plans/PLAN-001')).stage, 'planned');
+    assert.ok(archived['SB-015']);
     assert.equal(archived['SB-014'].priority, 'zzz');
     // The archive's old concern is left as it was.
     assert.deepEqual([archived['DC-002'].type, archived['DC-002'].title], ['concern', '[task] Archived concern']);

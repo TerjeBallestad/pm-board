@@ -6,10 +6,11 @@
 //        [--out <dir>] [--now <iso>] [--quiet]
 //
 // The default is a dry run: it reads every board and prints what it would write, per board, with
-// a table at the end. --apply writes, board by board, in this order: item patches (labels, titles,
-// types, priorities, exploring, stages, plan links), designs to the archive, a capture per newer
-// backlog item and then those items to the archive, and last the expiry: old backlog items to the
-// archive. It stops on the first refused write and says which one.
+// every open plan and its last activity, and a table at the end. --apply writes, board by board, in
+// this order: item patches (labels, titles, types, priorities, exploring, stages, plan links), quiet
+// plans closed (stage closed), designs to the archive, a capture per newer backlog item and then
+// those items to the archive, and last the expiry: old backlog items to the archive. It stops on
+// the first refused write and says which one.
 //
 // --out (default ~/pm-board-shots/pm2-migrate) holds the audit log of every write
 // (apply-<time>.jsonl; a patch line has the item's values from before, to undo it) and one state file per board (state-<host>-<slug>.json). The state file keeps
@@ -110,7 +111,10 @@ function originalTouch(slug, board) {
 
 function printPlan(plan, c) {
   const p = (s) => console.log(s);
-  p(`\n== ${plan.slug}: ${c.items} live items, ${c.designs} live designs`);
+  p(`\n== ${plan.slug}: ${c.items} live items, ${c.designs} live designs, ${c.openPlans} open plans`);
+  if (plan.stateMismatch.length) p(`  WARNING state check: ${plan.stateMismatch.map((m) => `${m.id} server ${m.server}, tool ${m.tool}`).join('; ')}`);
+  p(`  plans closed        ${c.plansClosed} of ${c.openPlans} open (no activity for 30 days)`);
+  for (const pl of plan.plans) p(`    ${pl.close ? 'close' : 'keep '}  ${pl.id.padEnd(9)} last ${pl.last ? pl.last.slice(0, 10) : 'none      '}  ${pl.why.padEnd(13)} ${pl.stage.padEnd(8)} ${(pl.title ?? '').slice(0, 70)}`);
   p(`  items to patch      ${c.patched}`);
   p(`    labels set        ${c.relabelled}`);
   p(`    titles stripped   ${c.retitled}`);
@@ -119,6 +123,7 @@ function printPlan(plan, c) {
   p(`    exploring set     ${c.exploring}`);
   p(`    stage -> inbox    ${c.stage}`);
   p(`    linked to a plan  ${c.linked}  (in an open plan's design)`);
+  p(`  items that lose their plan  ${c.lostPlan}  (active before, backlog once its plan closes)`);
   p(`  designs archived    ${c.designsArchived}${plan.keptDesigns.length ? `  (kept: ${plan.keptDesigns.map((d) => `${d.id} for ${d.keep}`).join(', ')})` : ''}`);
   p(`  newer -> heap       ${c.heap}  (a capture each, then archived)`);
   p(`  expired -> archive  ${c.expire}`);
@@ -132,9 +137,6 @@ function printPlan(plan, c) {
   };
   p(`  unknown prefixes    ${words(plan.unknownPrefixes)}`);
   p(`  unknown priorities  ${words(plan.unknownPriorities)}`);
-  const proposed = {};
-  for (const i of plan.items) for (const n of i.notes.filter((x) => x.includes('(proposed)'))) proposed[n.replace(' (proposed)', '')] = (proposed[n.replace(' (proposed)', '')] ?? 0) + 1;
-  if (Object.keys(proposed).length) p(`  proposed mappings   ${Object.entries(proposed).map(([k, v]) => `${k}: ${v}`).join('; ')}`);
   if (quiet) return;
   const sample = plan.items.filter((i) => i.patch?.title !== undefined || i.patch?.type).slice(0, 6);
   if (sample.length) p('  sample:');
@@ -151,6 +153,8 @@ function printPlan(plan, c) {
 async function applyPlan(plan) {
   const b = `/api/boards/${plan.slug}`;
   for (const { id, body, before } of plan.patches) await write(plan.slug, 'PATCH', `${b}/items/${id}`, body, before);
+  // Closed, not archived: the plan stays readable, and reads as resolved, not as finished.
+  for (const id of plan.closePlans) await write(plan.slug, 'PATCH', `${b}/plans/${id}`, { stage: 'closed' }, { stage: plan.plans.find((x) => x.id === id).stage });
   if (plan.archiveDesigns.length) await write(plan.slug, 'POST', `${b}/designs/archive`, { ids: plan.archiveDesigns });
   for (const c of plan.captures) await write(plan.slug, 'POST', `${b}/captures`, { text: c.text, session: 'dd043-migration' });
   if (plan.heap.length) await write(plan.slug, 'POST', `${b}/items/archive`, { ids: plan.heap });
@@ -179,15 +183,15 @@ try {
     if (apply) {
       await applyPlan(plan);
       const after = planBoard(await readBoard(slug), { now, originalTouch: originalTouch(slug, board) });
-      const left = after.patches.length + after.archiveDesigns.length + after.captures.length + after.heap.length + after.expire.length;
-      console.log(`  applied: ${plan.patches.length} patches, ${plan.archiveDesigns.length} designs, ${plan.captures.length} captures, ${plan.heap.length + plan.expire.length} items archived; a second run would write ${left}`);
+      const left = after.patches.length + after.closePlans.length + after.archiveDesigns.length + after.captures.length + after.heap.length + after.expire.length;
+ console.log(`  applied: ${plan.patches.length} patches, ${plan.closePlans.length} plans closed, ${plan.archiveDesigns.length} designs, ${plan.captures.length} captures, ${plan.heap.length + plan.expire.length} items archived; a second run would write ${left}`);
     }
     table.push({ slug, ...c });
   }
-  console.log('\n| board | items | patched | labels | titles | retyped | priority | exploring | stage | linked | designs archived | heap | expired | backlog left | unknown prefixes | unknown priorities |');
-  console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+  console.log('\n| board | items | plans closed | patched | labels | titles | retyped | priority | exploring | stage | linked | lost plan | designs archived | heap | expired | backlog left | unknown prefixes | unknown priorities |');
+  console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const t of table) {
-    console.log(`| ${t.slug} | ${t.items} | ${t.patched} | ${t.relabelled} | ${t.retitled} | ${t.retyped} | ${t.priority} | ${t.exploring} | ${t.stage} | ${t.linked} | ${t.designsArchived}/${t.designs} | ${t.heap} | ${t.expire} | ${t.backlogLeft} | ${t.unknownPrefixes} | ${t.unknownPriorities} |`);
+    console.log(`| ${t.slug} | ${t.items} | ${t.plansClosed}/${t.openPlans} | ${t.patched} | ${t.relabelled} | ${t.retitled} | ${t.retyped} | ${t.priority} | ${t.exploring} | ${t.stage} | ${t.linked} | ${t.lostPlan} | ${t.designsArchived}/${t.designs} | ${t.heap} | ${t.expire} | ${t.backlogLeft} | ${t.unknownPrefixes} | ${t.unknownPriorities} |`);
   }
 } catch (e) {
   fail(e.message);
