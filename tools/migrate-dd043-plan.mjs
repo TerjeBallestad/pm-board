@@ -96,9 +96,9 @@ const uniq = (a) => [...new Set(a)];
 const touched = (i) => i.updatedAt ?? i.createdAt ?? null;
 const isOpen = (p) => p.stage !== 'done' && p.stage !== 'closed';
 
-/** A plan's last activity: its own times and its tasks' progress notes. A task write touches the plan. */
+/** A plan's last activity: its own times, its comments and its tasks' progress notes. A task write touches the plan. */
 export function lastActivity(plan) {
-  const times = [plan.updatedAt, plan.createdAt];
+  const times = [plan.updatedAt, plan.createdAt, ...(plan.comments ?? []).map((c) => c.createdAt)];
   for (const t of plan.tasks ?? []) {
     times.push(t.updatedAt, t.createdAt);
     for (const n of t.progressNotes ?? []) times.push(n.timestamp ?? n.createdAt);

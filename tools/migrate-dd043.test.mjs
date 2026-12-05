@@ -120,6 +120,8 @@ test('an open plan quiet for 30 days is closed, and its items and design follow'
   assert.deepEqual(plan.plans.map((p) => [p.id, p.close, p.why]), [['PLAN-001', true, 'quiet'], ['PLAN-002', false, 'recent'], ['PLAN-005', false, 'kept by Terje']]);
   assert.deepEqual(plan.closePlans, ['PLAN-001']);
   assert.equal(lastActivity(board.plans[1]), '2026-05-22T12:00:00.000Z');
+  // A comment on the plan is activity too.
+  assert.equal(lastActivity({ ...board.plans[0], comments: [{ text: 'still on', createdAt: '2026-05-30T12:00:00.000Z' }] }), '2026-05-30T12:00:00.000Z');
   const by = Object.fromEntries(plan.items.map((i) => [i.id, i]));
   assert.deepEqual([by['SB-001'].lostPlan, by['SB-001'].fate], [true, 'expire']);
   assert.equal(by['SB-002'].state, 'active');

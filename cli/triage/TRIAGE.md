@@ -37,9 +37,12 @@ Each capture becomes exactly one of these:
 - **drop**: noise, a duplicate of another capture in the same heap, a note the agent already
   acted on, or something made in error. Give a short `reason`.
 
-A capture that starts with `Re-file SB-NNN (DD-043 migration)` is an older item the migration put
-in the archive. Keep it as it is: a comment `on` SB-NNN brings it back. File it with better words:
-an item, as for any capture (its body names SB-NNN). Not needed any more: drop it.
+A capture that starts with `Re-file KEY (DD-043 migration)` (SB-NNN, DC-NNN or GAP-NNN) is an
+older item the migration put in the archive. Choose one of three:
+
+- Still right as it is: a comment `on` KEY. The comment brings the item back.
+- Right, but in poor words: a new item, as for any capture. Name KEY in its body.
+- Not needed any more: drop it.
 
 Dedupe first. Compare each capture with the open items, the archived ones and the other captures.
 Two captures about one thing: the first becomes the item, the second a comment `on` the first
