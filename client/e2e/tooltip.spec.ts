@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectTooltip, tooltip } from './tooltips';
+import { expectTooltip, MOD, tooltip } from './tooltips';
 
 // SB-038: Bob 2.3's Tooltip in place of native title text. A control with a key shows its label
 // and one chip per key; the sidebar's rows and the list rows wait Bob's rail delay (1s), Search,
@@ -62,7 +62,7 @@ test('hover shows the label and its key chips after the toolbar delay, and names
   const ms = await rest(page, search);
   expect(ms).toBeGreaterThan(TOOLBAR);
   expect(ms).toBeLessThan(RAIL);
-  await expectTooltip(page, 'Search', ['⌘', 'K']);
+  await expectTooltip(page, 'Search', [MOD, 'K']);
   // While it shows, the button's aria-describedby names it.
   const id = await tooltip(page).getAttribute('id');
   await expect(search).toHaveAttribute('aria-describedby', id!);
@@ -88,7 +88,7 @@ test('the sidebar rows wait the rail delay, and a row hint sits on its title', a
 test('keyboard focus shows the tooltip at once', async ({ page }) => {
   await page.goto(`${B}/inbox`);
   await tabTo(page, page.locator('.pm-sidebar button.pm-search'));
-  await expectTooltip(page, 'Search', ['⌘', 'K']);
+  await expectTooltip(page, 'Search', [MOD, 'K']);
   // The live mark is a tab stop: its state in words, with the focus ring.
   await page.goto(`${B}/inbox`);
   await expect(page.locator('.pm-live[data-live="true"]')).toBeVisible();
@@ -130,7 +130,7 @@ test('"+ N more" projects is a button that names itself and opens search', async
   const more = page.locator('.pm-sidebar').getByRole('button', { name: '+ 2 more' });
   await expect(more).toBeVisible();
   expect(await rest(page, more)).toBeGreaterThan(RAIL);
-  await expectTooltip(page, 'Search the others', ['⌘', 'K']);
+  await expectTooltip(page, 'Search the others', [MOD, 'K']);
   await more.click();
   await expect(page.locator('.pm-qo-input')).toBeFocused();
 });

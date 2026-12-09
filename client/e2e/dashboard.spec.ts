@@ -1,4 +1,4 @@
-import { expectTooltip } from './tooltips';
+import { expectTooltip, MOD } from './tooltips';
 import { expect, test, type Page } from '@playwright/test';
 import pg from 'pg';
 
@@ -273,7 +273,7 @@ test('the board switch is in the sidebar, and help shows on hover, not all the t
   await expect(search.locator('.kbd')).toHaveCount(0);
   // SB-038: the shortcut is in Bob's Tooltip, on hover.
   await search.hover();
-  await expectTooltip(page, 'Search', ['⌘', 'K']);
+  await expectTooltip(page, 'Search', [MOD, 'K']);
   await page.locator('.pm-sidebar .pm-board-switch').click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('.pm-boards').getByText('E2E Board')).toBeVisible();
