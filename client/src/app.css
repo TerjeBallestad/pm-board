@@ -11,6 +11,26 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "@terjeballestad/bob/tailwind.css";
 
+/* The kind colours, pm-board's own scale (DD-039, DD-042: the kinds and their colours belong to
+   pm-board, and Bob has none). As theme colours they make classes with every colour utility and
+   Tailwind's /NN alpha: text-kind-task, bg-kind-task/8 (DD-037, DD-038). components/kinds.tsx maps
+   each kind to its classes, and only that map names them. One OKLCH lightness and chroma (L 0.72,
+   C 0.12), the set Terje accepted in TASK-035. Bob 2.4's steps cannot hold the set: the nearest
+   step to each would give the 11 kinds 6 colours (SB-025). */
+@theme {
+  --color-kind-grill: #e18c5f;
+  --color-kind-gap: #cc9c42;
+  --color-kind-concern: #b0a946;
+  --color-kind-term: #8cb460;
+  --color-kind-task: #60bb83;
+  --color-kind-plan: #2fbda7;
+  --color-kind-issue: #1ab9cc;
+  --color-kind-decision: #4eb0e5;
+  --color-kind-research: #7ba4f0;
+  --color-kind-design: #a198eb;
+  --color-kind-probe: #c48cd5;
+}
+
 /* Element rules sit in the base layer, under Bob's component classes and the utilities. */
 @layer base {
   html, body, #root { height: 100%; }

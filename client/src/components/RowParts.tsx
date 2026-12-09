@@ -14,7 +14,7 @@ import { Ban, Box, Check, ChevronDown, Flag, Layers, Link2, ListChecks, MessageS
 import type { Design, Item, Plan } from '../api';
 import { cx } from '../classes';
 import { activePlanOf, byId, taskProgress, unresolvedBlockers, type ActivityEvent, type Board } from '../model';
-import { KIND_COLOR, sentence } from './kinds';
+import { KIND_CLASS, sentence } from './kinds';
 import { isClaimLive, StatusMark, recordStatus } from './status';
 
 // ---------- Priority ----------
@@ -118,10 +118,11 @@ export function rowLabel(item: { title?: string; name?: string; type?: string; l
 /** Which chips go first when the row is narrow: 3 at under 760px of list, then 2 at under 560px. */
 type Rank = 1 | 2 | 3;
 
+/** A row chip. `dot` is the colour dot's background class, such as a kind's bg-kind-task (DD-037). */
 export function RowChip({ kind, rank, icon, mark, iconLabel, dot, tone, mono, children }: { kind: string; rank: Rank; icon?: IconComponent; mark?: ReactNode; iconLabel?: string; dot?: string; tone?: ChipTone; mono?: boolean; children: ReactNode }) {
   return (
     <Chip tone={tone} className="pm-row-chip" data-chip={kind} data-rank={rank}>
-      {dot && <span className="pm-chip-dot" style={{ background: dot }} aria-hidden />}
+      {dot && <span className={cx('pm-chip-dot', dot)} aria-hidden />}
       {icon && <Icon icon={icon} label={iconLabel} />}
       {mark}
       <span className={cx('pm-chip-text', mono && 'font-mono')}>{children}</span>
@@ -143,9 +144,11 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   );
 }
 
+// A label that names a kind takes the kind's dot; any other label the meta grey. gray-8 is the step
+// of --text-muted in Bob 2.4 and must follow it if that changes (as Makron's PROJECT_TEXT does).
 export const labelChip = (label: string | null) =>
   label ? (
-    <RowChip key="label" kind="label" rank={2} dot={Object.hasOwn(KIND_COLOR, label) ? KIND_COLOR[label as keyof typeof KIND_COLOR] : 'var(--text-muted)'}>
+    <RowChip key="label" kind="label" rank={2} dot={Object.hasOwn(KIND_CLASS, label) ? KIND_CLASS[label as keyof typeof KIND_CLASS].bg : 'bg-gray-8'}>
       {sentence(label)}
     </RowChip>
   ) : null;

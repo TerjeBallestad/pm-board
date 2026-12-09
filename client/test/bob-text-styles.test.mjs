@@ -21,6 +21,9 @@
 // ## Verified red-green: 2026-11-30 (Bob 2.0) — the inbox group label back to `text-label
 //   text-muted uppercase` and the row age back to `text-tiny text-faint` fail 'no component sets
 //   uppercase or the faint grey', naming both files.
+// ## Verified red-green: 2026-12-10 (SB-025) — a '#e18c5f' and a `${c}14` in kinds.tsx fail 'no
+//   component holds a raw colour or a hex alpha suffix' with both; a --color-extra: #123456 in
+//   app.css's theme fails the app.css colour test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -135,10 +138,22 @@ test('app.css sets type only through @apply of one Bob text style per rule', () 
   assert.deepEqual(found, []);
 });
 
-test('every raw colour in app.css names its BOB GAP', () => {
+// SB-025 (DD-037, DD-042): the kind colours are pm-board's own, a fixed list of theme colours in
+// app.css (--color-kind-*), one line each. They are the one set of raw colours that is not a gap.
+const KIND_THEME = /^\s*--color-kind-[a-z]+: #[0-9a-f]{6};$/i;
+const RAW_COLOUR = /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i;
+
+test('every raw colour in app.css names its BOB GAP or is a kind colour', () => {
   const found = readFileSync(APP_CSS, 'utf8')
     .split('\n')
-    .filter((line) => /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(line) && !line.includes('BOB GAP'))
+    .filter((line) => RAW_COLOUR.test(line) && !line.includes('BOB GAP') && !KIND_THEME.test(line))
     .map((line) => line.trim());
   assert.deepEqual(found, []);
+});
+
+// SB-025 (DD-037, DD-038): a component takes a colour as a class from a fixed list (KIND_CLASS in
+// components/kinds.tsx), never as a raw value, and writes alpha with Tailwind's /NN, never as a hex
+// suffix on a colour (`${c}14`). A colour prop takes a Bob variable, as StatusDot's and ProgressBar's do.
+test('no component holds a raw colour or a hex alpha suffix', () => {
+  assert.deepEqual(matches(new RegExp(`${RAW_COLOUR.source}|\\$\\{[^}]+\\}[0-9a-f]{2}(?![\\w-])`, 'gi')), []);
 });

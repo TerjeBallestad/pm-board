@@ -64,7 +64,10 @@ test('inbox: the priority mark, the label, blocker and project chips, and none o
   await expect(chip(sb1, 'label')).toHaveText('Task');
   await expect(chip(sb1, 'comments')).toHaveText('1');
   await expect(chip(sb1, 'comments').getByRole('img', { name: 'Comments' })).toHaveCount(1);
-  await expect(chip(sb1, 'label').locator('.pm-chip-dot')).toHaveCSS('background-color', 'rgb(96, 187, 131)'); // KIND_COLOR.task
+  // The dot takes the kind's colour from its class (SB-025, DD-037), never an inline style.
+  await expect(chip(sb1, 'label').locator('.pm-chip-dot')).toHaveCSS('background-color', 'rgb(96, 187, 131)'); // --color-kind-task
+  await expect(chip(sb1, 'label').locator('.pm-chip-dot')).toHaveClass(/(^| )bg-kind-task( |$)/);
+  await expect(chip(sb1, 'label').locator('.pm-chip-dot')).not.toHaveAttribute('style');
   await expect(chip(sb1, 'project')).toHaveText('Widget project');
   await expect(chip(sb1, 'project').locator('svg.lucide-box')).toHaveCount(1);
   // SB-003: no priority (three bars in the fill grey, as Linear's grey mark), blocked by SB-002.
@@ -275,6 +278,7 @@ test('edge data: whole keys link plans, done blockers do not block, a stray prio
   await expect(rowOf(page, 'SB-12').locator('.pm-priority-none')).toHaveAttribute('aria-hidden', 'true');
   // A prefix that is an Object key is a grey label, not a broken dot.
   await expect(chip(rowOf(page, 'SB-001'), 'label').locator('.pm-chip-dot')).toHaveCSS('background-color', MUTED);
+  await expect(chip(rowOf(page, 'SB-001'), 'label').locator('.pm-chip-dot')).not.toHaveAttribute('style');
   // "[ ]" holds no word, and "[bug]" alone leaves no title: neither is a label.
   await expect(rowOf(page, 'SB-050').locator('.list-row-title')).toHaveText('[ ] Not a label');
   await expect(rowOf(page, 'SB-051').locator('.list-row-title')).toHaveText('[bug]');

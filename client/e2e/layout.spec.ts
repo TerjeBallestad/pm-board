@@ -21,6 +21,11 @@ import { expectTooltip } from './tooltips';
 //   text glyphs failed the fade, marks, kanban and claim tests at their lines; the sidebar's live
 //   mark on the 2.1 dot, the inbox Ban without its orange and the resolved label back on "✓" each
 //   failed the marks test alone.
+//
+// ## Verified red-green: 2026-12-10 (SB-025) — the kind mark back on an inline style of the same
+//   colour (no text-kind-* class) fails the card, detail panel and nav row tests at the mark's
+//   'not style' line, while every colour check still passes. rows.spec.ts's inbox and edge data
+//   tests fail with the chip dot on an inline style.
 
 const B = '/e2e';
 /** The kanban card whose own id is this key (another card can name it as a blocker). */
@@ -28,7 +33,7 @@ const cardOf = (page: Page, id: string) => page.locator('.pm-card', { has: page.
 const css = (l: Locator, prop: string) => l.evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop);
 
 // DD-042: Lucide icons through Bob's Icon, outlines only: no fill, a 2-unit line, in currentColor.
-const GRILL = 'rgb(225, 140, 95)'; // KIND_COLOR.grill, #e18c5f
+const GRILL = 'rgb(225, 140, 95)'; // --color-kind-grill, #e18c5f
 const ACCENT = 'rgb(123, 131, 235)'; // indigo 9, the done mark
 const MUTED = 'rgb(144, 145, 147)'; // the meta grey
 async function expectOutlineIcon(svg: Locator, px: number) {
@@ -39,8 +44,11 @@ async function expectOutlineIcon(svg: Locator, px: number) {
   await expect(svg).toHaveAttribute('stroke-width', '2');
   await expect(svg).toHaveAttribute('stroke', 'currentColor');
 }
-/** A kind mark: the kind's icon, an outline in the kind's colour. */
+/** A kind mark: the kind's icon, an outline in the kind's colour. SB-025 (DD-037): the colour comes
+ *  from the kind's class, text-kind-<kind>, never from an inline style. */
 async function expectKindIcon(mark: Locator, px: number, color: string) {
+  await expect(mark).not.toHaveAttribute('style');
+  await expect(mark).toHaveClass(new RegExp(`(^| )text-kind-${await mark.getAttribute('data-kind')}( |$)`));
   const svg = mark.locator('svg.icon');
   await expectOutlineIcon(svg, px);
   await expect(svg).toHaveCSS('color', color);
