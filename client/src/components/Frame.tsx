@@ -1,4 +1,3 @@
-import { useEffect, useId, useRef } from 'react';
 import { Icon, NavRow, SearchInput, SectionLabel, SegToggle, StatusDot, Tooltip } from '@terjeballestad/bob';
 import { Activity, Archive, Check, ChevronsUpDown, ArrowUpRight, BookOpen, Box, FileText, Inbox, ListChecks, Scale, Search, SquareKanban } from 'lucide-react';
 import { useBoardCtx } from '../BoardContext';
@@ -25,28 +24,14 @@ export const VIEWS = [
 const needYou = (n: number) => `${n} ${n === 1 ? 'needs' : 'need'} you`;
 
 /**
- * A sidebar row with a hover hint. NavRow takes no ref, so the Tooltip sits on a wrapper that holds
- * only the row: the wrapper takes the pointer, and the row's focus reaches it. With no hint the
+ * A sidebar row with a hover hint. Bob 2.4's NavRow takes a ref and passes aria props to its
+ * button, so the Tooltip wraps the row itself and links the hint while it shows. With no hint the
  * tooltip stays shut, and the tree stays the same, so the row does not remount when a hint comes.
  */
 export function NavItem({ hint, children }: { hint: string | null; children: React.ReactElement }) {
-  const id = useId();
-  const wrapper = useRef<HTMLDivElement>(null);
-  // BOB GAP: NavRow passes no aria props to its button, and the Tooltip links the wrapper, which
-  // never takes focus. The row's button names the hint itself, so a screen reader reads it.
-  useEffect(() => {
-    const row = wrapper.current?.querySelector('button');
-    if (hint) row?.setAttribute('aria-describedby', id);
-    else row?.removeAttribute('aria-describedby');
-  }, [hint, id]);
   return (
     <Tooltip label={hint ?? ''} delay="rail" placement="right" open={hint ? undefined : false}>
-      <div ref={wrapper} className="pm-nav-item flex flex-col">
-        {children}
-        <span id={id} hidden>
-          {hint}
-        </span>
-      </div>
+      {children}
     </Tooltip>
   );
 }

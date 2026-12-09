@@ -56,7 +56,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /**
  * TASK-042 (DD-043): a row shows its priority, id, status, title, chips and age; the tooltip holds
  * only what no chip shows (Activity's event text). The tooltip sits on the title text, not
- * on the row: on a full-width row it would show far from the pointer, and ListRow takes no ref. It
+ * on the row: on a full-width row it would show far from the pointer. It
  * waits the rail delay, 1s: the pointer passes over many rows on its way. The row is the control,
  * so a keyboard reads the rest in the panel.
  */

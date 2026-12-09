@@ -92,10 +92,6 @@
    has margin-left: auto. SB-041's rows have one meta, often the age: keep it on the right edge. */
 .list-row-title + .list-row-age { margin-left: auto; }
 
-/* BOB GAP: Bob 2.3's Tooltip positioner has no z-index, so the detail panel (z-40), quick open
-   (z-50) and Bob's Modal (200) draw over its tooltips. A tooltip sits above every layer. */
-[role='presentation']:has(> .tooltip) { z-index: 500; }
-
 /* TASK-042 (DD-043): glanceable rows, as Linear's. See components/RowParts.tsx.
    BOB GAP: ListRow has no priority slot and draws the status before the id. The id slot holds the
    id and then the status shape; the id takes the list's longest id (--pm-id-ch), so the shapes line up. */

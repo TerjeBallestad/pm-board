@@ -96,8 +96,8 @@ test('keyboard focus shows the tooltip at once', async ({ page }) => {
   await tabTo(page, live);
   await expectTooltip(page, 'Live: changes appear as they happen');
   await expect(live).toHaveCSS('outline-style', 'solid');
-  // A sidebar row: its focus reaches the tooltip on the row's wrapper, and the row's own button
-  // names the hint, so a screen reader reads it (the wrapper never has focus).
+  // A sidebar row: the Tooltip wraps NavRow itself (Bob 2.4), so focus on the row's button shows
+  // the tooltip, and the button names the hint, so a screen reader reads it.
   const activity = page.locator('.pm-nav button', { hasText: 'Activity' });
   await tabTo(page, activity);
   await expectTooltip(page, '1 needs you');
