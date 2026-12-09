@@ -24,6 +24,10 @@
 // ## Verified red-green: 2026-12-10 (SB-025) — a '#e18c5f' and a `${c}14` in kinds.tsx fail 'no
 //   component holds a raw colour or a hex alpha suffix' with both; a --color-extra: #123456 in
 //   app.css's theme fails the app.css colour test.
+// ## Verified red-green: 2026-12-10 (SB-025 review) — a --color-kind-grill line in a rule outside
+//   @theme fails the app.css colour test; a --color-kind-extra in @theme, and probe dropped from
+//   KIND_CLASS, each fail the @theme test alone; an oklch(), a color-mix() and a hwb() in kinds.tsx
+//   fail the component test with all three.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -139,16 +143,40 @@ test('app.css sets type only through @apply of one Bob text style per rule', () 
 });
 
 // SB-025 (DD-037, DD-042): the kind colours are pm-board's own, a fixed list of theme colours in
-// app.css (--color-kind-*), one line each. They are the one set of raw colours that is not a gap.
-const KIND_THEME = /^\s*--color-kind-[a-z]+: #[0-9a-f]{6};$/i;
-const RAW_COLOUR = /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i;
+// one @theme block in app.css (--color-kind-*), one line each. They are the one set of raw colours
+// that is not a gap, and only inside that block. Its kinds are KIND_CLASS's in kinds.tsx.
+const RAW_COLOUR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/i;
+const KIND_LINE = /^\s*--color-kind-([a-z]+): #[0-9a-f]{6};$/i;
+/** app.css's lines, and the line range of its one @theme block that holds the kind colours. */
+const kindTheme = () => {
+  const lines = readFileSync(APP_CSS, 'utf8').split('\n');
+  const starts = lines.flatMap((line, i) => (/^@theme\s*\{\s*$/.test(line) ? [i] : []));
+  assert.equal(starts.length, 1, 'app.css has one @theme block');
+  const end = lines.findIndex((line, i) => i > starts[0] && /^\}\s*$/.test(line));
+  return { lines, from: starts[0] + 1, to: end };
+};
 
-test('every raw colour in app.css names its BOB GAP or is a kind colour', () => {
-  const found = readFileSync(APP_CSS, 'utf8')
-    .split('\n')
-    .filter((line) => RAW_COLOUR.test(line) && !line.includes('BOB GAP') && !KIND_THEME.test(line))
+test('every raw colour in app.css names its BOB GAP or is a kind colour in the @theme block', () => {
+  const { lines, from, to } = kindTheme();
+  const found = lines
+    .filter((line, i) => RAW_COLOUR.test(line) && !line.includes('BOB GAP') && !(i >= from && i < to && KIND_LINE.test(line)))
     .map((line) => line.trim());
   assert.deepEqual(found, []);
+});
+
+test('the @theme block holds exactly the kinds of KIND_CLASS, and nothing else', () => {
+  const { lines, from, to } = kindTheme();
+  const body = lines.slice(from, to).filter((line) => line.trim() && !/^\s*\/\*.*\*\/\s*$/.test(line));
+  const themed = body.map((line) => KIND_LINE.exec(line)?.[1] ?? `not a kind colour: ${line.trim()}`);
+  const kinds = readFileSync(join(SRC, 'components/kinds.tsx'), 'utf8');
+  const map = /export const KIND_CLASS = \{([\s\S]*?)\n\}/.exec(kinds);
+  assert.ok(map, 'KIND_CLASS not found in kinds.tsx');
+  const keys = [...map[1].matchAll(/^\s*([a-z]+): \{ text: 'text-kind-([a-z]+)', bg: 'bg-kind-([a-z]+)' \},$/gm)].map((m) => {
+    assert.ok(m[1] === m[2] && m[1] === m[3], `KIND_CLASS.${m[1]} names another kind's classes`);
+    return m[1];
+  });
+  assert.equal(keys.length, map[1].trim().split('\n').length, 'every KIND_CLASS line is one kind');
+  assert.deepEqual([...themed].sort(), [...keys].sort());
 });
 
 // SB-025 (DD-037, DD-038): a component takes a colour as a class from a fixed list (KIND_CLASS in

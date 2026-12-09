@@ -144,11 +144,12 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   );
 }
 
-// A label that names a kind takes the kind's dot; any other label the meta grey. gray-8 is the step
-// of --text-muted in Bob 2.4 and must follow it if that changes (as Makron's PROJECT_TEXT does).
+// A label that names a kind takes the kind's dot; any other label the meta grey, read from the
+// --text-muted token (text-muted, drawn with bg-current). Bob's selected row and card redefine that
+// token, so the dot brightens with the row's meta text, as the inline var(--text-muted) did.
 export const labelChip = (label: string | null) =>
   label ? (
-    <RowChip key="label" kind="label" rank={2} dot={Object.hasOwn(KIND_CLASS, label) ? KIND_CLASS[label as keyof typeof KIND_CLASS].bg : 'bg-gray-8'}>
+    <RowChip key="label" kind="label" rank={2} dot={Object.hasOwn(KIND_CLASS, label) ? KIND_CLASS[label as keyof typeof KIND_CLASS].bg : 'bg-current text-muted'}>
       {sentence(label)}
     </RowChip>
   ) : null;

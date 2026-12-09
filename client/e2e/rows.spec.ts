@@ -277,8 +277,13 @@ test('edge data: whole keys link plans, done blockers do not block, a stray prio
   await expect(rowOf(page, 'SB-001').locator('.pm-priority-none')).toHaveAttribute('aria-label', 'Polish priority');
   await expect(rowOf(page, 'SB-12').locator('.pm-priority-none')).toHaveAttribute('aria-hidden', 'true');
   // A prefix that is an Object key is a grey label, not a broken dot.
-  await expect(chip(rowOf(page, 'SB-001'), 'label').locator('.pm-chip-dot')).toHaveCSS('background-color', MUTED);
-  await expect(chip(rowOf(page, 'SB-001'), 'label').locator('.pm-chip-dot')).not.toHaveAttribute('style');
+  // Its dot reads the --text-muted token through classes (SB-025), so on a selected row, where
+  // Bob's list-row-selected makes --text-muted the secondary grey, the dot brightens with it.
+  const greyDot = chip(rowOf(page, 'SB-001'), 'label').locator('.pm-chip-dot');
+  await expect(greyDot).toHaveCSS('background-color', MUTED);
+  await expect(greyDot).toHaveClass(/(^| )bg-current( |$)/);
+  await expect(greyDot).toHaveClass(/(^| )text-muted( |$)/);
+  await expect(greyDot).not.toHaveAttribute('style');
   // "[ ]" holds no word, and "[bug]" alone leaves no title: neither is a label.
   await expect(rowOf(page, 'SB-050').locator('.list-row-title')).toHaveText('[ ] Not a label');
   await expect(rowOf(page, 'SB-051').locator('.list-row-title')).toHaveText('[bug]');
@@ -287,6 +292,10 @@ test('edge data: whole keys link plans, done blockers do not block, a stray prio
   // Ids of different lengths: the status shapes still line up.
   const xs = await Promise.all(['SB-12', 'SB-123', 'SB-003'].map(async (id) => (await rowOf(page, id).locator('.pm-row-idstatus svg.status-shape').boundingBox())!.x));
   expect(new Set(xs.map(Math.round)).size).toBe(1);
+  // The grey dot on the selected row (see above).
+  await rowOf(page, 'SB-001').click();
+  await expect(rowOf(page, 'SB-001')).toHaveClass(/list-row-selected/);
+  await expect(greyDot).toHaveCSS('background-color', 'rgb(158, 159, 162)'); // --text-secondary, gray 9
 });
 
 test('a plan with no task done draws an empty ring, not a dot', async ({ page }) => {

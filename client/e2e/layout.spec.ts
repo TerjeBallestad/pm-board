@@ -26,6 +26,9 @@ import { expectTooltip } from './tooltips';
 //   colour (no text-kind-* class) fails the card, detail panel and nav row tests at the mark's
 //   'not style' line, while every colour check still passes. rows.spec.ts's inbox and edge data
 //   tests fail with the chip dot on an inline style.
+//   Review fix: the grey label dot on bg-gray-8 fails rows.spec.ts's edge data test at its
+//   bg-current class line; with the class lines removed, at the selected row's colour (meta grey
+//   where the secondary grey is due).
 
 const B = '/e2e';
 /** The kanban card whose own id is this key (another card can name it as a blocker). */
