@@ -22,9 +22,32 @@ public class EventTests(BoardFactory factory) : IClassFixture<BoardFactory>
               "archive": { "items": [], "designs": [], "archivedAt": {} }, "quarantined": [], "notRead": [] }
             """
         )!;
-        using var scope = factory.Services.CreateScope();
-        await new V0Importer(scope.ServiceProvider.GetRequiredService<BoardDb>()).ImportAsync(dump);
+        await Listening();
+        var events = factory.Services.GetRequiredService<BoardEvents>();
+        var (id, queue) = events.Watch();
+        try
+        {
+            using var scope = factory.Services.CreateScope();
+            await new V0Importer(scope.ServiceProvider.GetRequiredService<BoardDb>()).ImportAsync(dump);
+            // The import has events of its own, and one is an update: a new task is an update of its plan.
+            // Postgres delivers in commit order, so when this mark arrives, a stream opened now hears none of them.
+            var mark = Guid.NewGuid();
+            await Sql("SELECT pg_notify('board_changes', json_build_object('board', {0}, 'entity', 'mark', 'id', '', 'action', 'mark')::text)", mark);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while ((await queue.ReadAsync(cts.Token)).Board != mark) { }
+        }
+        finally
+        {
+            events.Unwatch(id);
+        }
         return slug;
+    }
+
+    private async Task Listening()
+    {
+        var events = factory.Services.GetRequiredService<BoardEvents>();
+        for (var i = 0; i < 100 && !events.Listening; i++) await Task.Delay(50);
+        Assert.True(events.Listening);
     }
 
     /// <summary>Opens the board's event stream and returns a reader for its data lines.</summary>
@@ -32,9 +55,7 @@ public class EventTests(BoardFactory factory) : IClassFixture<BoardFactory>
 
     private async Task<(StreamReader Reader, HttpResponseMessage Res)> OpenAt(string path, string? acceptEncoding = null)
     {
-        var events = factory.Services.GetRequiredService<BoardEvents>();
-        for (var i = 0; i < 100 && !events.Listening; i++) await Task.Delay(50);
-        Assert.True(events.Listening);
+        await Listening();
         var client = factory.CreateClient();
         var req = new HttpRequestMessage(HttpMethod.Get, path);
         if (acceptEncoding is not null) req.Headers.Add("Accept-Encoding", acceptEncoding);
@@ -49,11 +70,7 @@ public class EventTests(BoardFactory factory) : IClassFixture<BoardFactory>
         return (reader, res);
     }
 
-    /// <summary>
-    /// The next event. The import's own create events can reach a stream opened right after it (the
-    /// listener gets them a moment after the commit), and no test here makes a record, so they are
-    /// passed over.
-    /// </summary>
+    /// <summary>The next event that is not a create.</summary>
     private static async Task<JsonNode> Next(StreamReader reader)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
