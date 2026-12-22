@@ -4,7 +4,8 @@ import { api, type Design, type IssueGroup, type Item, type Plan } from '../api'
 import { useBoardCtx } from '../BoardContext';
 import { Markdown } from '../components/Markdown';
 import { itemKind } from '../components/kinds';
-import { recordStatus, stageStatus, StatusMark } from '../components/status';
+import { stageStatus, StatusMark } from '../components/status';
+import { NEEDS_UNKNOWN } from '../components/Frame';
 import { TicketCard } from '../components/TicketCard';
 import { actorChip, BoardRecordRow, GroupHeader, needParts, PriorityIcon, rowTitle } from '../components/RowParts';
 import { signpostHint } from '@shared/glossary.js';
@@ -421,7 +422,8 @@ export function ActivityView() {
   };
   const events = collectActivity(board);
   // The same list as Home's Needs you, for this board.
-  const needs = needsYou(board);
+  const known = needsYou(board);
+  const needs = known ?? [];
   // One row per record, at its newest event (the events come newest first).
   const rows: { ev: (typeof events)[number]; more: number }[] = [];
   for (const ev of events) {
@@ -431,6 +433,7 @@ export function ActivityView() {
   }
   return (
     <div className={list} style={idWidth([...needs.map((n) => n.id), ...rows.map((r) => r.ev.refId)])}>
+      {!known && <div className="pm-needs-unknown px-1 py-2 text-body text-danger">{NEEDS_UNKNOWN}</div>}
       {needs.length > 0 && (
         <Group name="Needs you" count={needs.length} mark={<StatusDot state="solid" color="var(--text-orange)" size={7} square />}>
           <div className="pm-needs flex flex-col">
@@ -447,10 +450,11 @@ export function ActivityView() {
           const selected = openId === ev.refId && !needs.some((n) => n.opens === openId);
           // Who did what is the actor chip; the tooltip keeps the event's text, which no chip shows.
           const hint = [activityText(ev), more ? `and ${plural(more, 'earlier event')}` : ''].filter(Boolean).join(' · ');
-          // An event on a done record fades a little (Terje, 1 Dec): 72%, as the older decisions,
+          // An event on a resolved record (done or closed) fades a little (Terje, 1 Dec): 72%, as the older decisions,
           // lighter than a done row's 50%, so its meta grey stays above the faint grey. Full under
           // the pointer, as a done row. Always the same element, so a row does not remount.
-          const done = recordStatus(board, ev.refId)?.shape === 'done';
+          const record = entity(ev.refId);
+          const done = !!record && !isOpen(record);
           return (
             <div key={ev.refId} className={cx(done && 'pm-activity-done opacity-72 hover:opacity-100 focus-within:opacity-100')}>
               <RecordRow id={ev.refId} title={hinted(titleOf(ev.refId), hint)} chips={[actorChip(ev)]} age={shortTime(ev.when)} selected={selected} onClick={() => open(ev.refId)} />

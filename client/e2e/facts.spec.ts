@@ -143,7 +143,7 @@ test('a closed plan is not open on any page', async ({ page }) => {
 });
 
 test('a project has one progress number everywhere', async ({ page }) => {
-  // SPRINT-201: PLAN-201 1/2 and PLAN-203 2/2; the closed PLAN-202 counts for nothing.
+  // SPRINT-201: PLAN-201 1/2 and PLAN-203 2/2; the closed PLAN-202 has no done task to count.
   await home(page);
   const onHome = page.locator('.pm-subgroup', { has: page.locator('.pm-group-id', { hasText: 'SPRINT-201' }) });
   await expect(onHome.locator('.pm-group-extra')).toContainText('3/4');
@@ -151,10 +151,10 @@ test('a project has one progress number everywhere', async ({ page }) => {
   await expect(progressOf(page, 'Planned work')).toContainText('3/4');
   await expect(page.locator('.pm-strip')).toContainText('3/4 tasks done');
   await expect(page.locator('.pm-slide')).toContainText('3/4 tasks done');
-  // SPRINT-202 has no plan: its issues count, the closed one as resolved.
+  // SPRINT-202 has no plan: its issues count, without the closed one.
   await page.goto(`${B}/project/SPRINT-202`);
-  await expect(progressOf(page, 'Loose issues')).toContainText('1/2');
-  await expect(page.locator('.pm-strip')).toContainText('1/2 issues done');
+  await expect(progressOf(page, 'Loose issues')).toContainText('0/1');
+  await expect(page.locator('.pm-strip')).toContainText('0/1 issues done');
 });
 
 test('a project with its tasks done stays in the sidebar while an issue of it is open', async ({ page }) => {
@@ -176,12 +176,12 @@ test('live: a change to one record brings the facts of the others up to date', a
   await live(page);
   await expect(page.locator('.list-row', { hasText: 'SB-203' }).locator('[data-chip="plan"]')).toHaveText('PLAN-201');
   await expect(progressOf(page, 'Planned work')).toContainText('3/4');
-  // The event names PLAN-201 only. SB-203 goes back to the backlog, and the project counts PLAN-203.
+  // The event names PLAN-201 only. SB-203 goes back to the backlog, and the project drops the task that was left.
   await setStage('PLAN-201', 'closed');
   await expect(group(page, 'Active')).toHaveCount(0);
   await expect(group(page, 'Backlog')).toHaveText('4');
   await expect(page.locator('.list-row', { hasText: 'SB-203' }).locator('[data-chip="plan"]')).toHaveCount(0);
-  await expect(progressOf(page, 'Planned work')).toContainText('2/2');
+  await expect(progressOf(page, 'Planned work')).toContainText('3/3');
   await setStage('PLAN-201', 'planned');
   await expect(group(page, 'Active')).toHaveText('1');
   // A task that names an issue for the first time: the event is the plan's.
@@ -225,4 +225,234 @@ test('live: a read that fails is tried again', async ({ page }) => {
   await setStage('PLAN-201', 'closed');
   await expect(group(page, 'Backlog')).toHaveText('4', { timeout: 10_000 });
   expect(reads).toBe(2);
+});
+
+// ---------- When reads fail, and when events are missed ----------
+
+const notLive = (page: Page) => expect(page.locator('[data-live="false"]')).toBeVisible();
+const ALL = `**${API}/items?derived=true`;
+const row = (page: Page, id: string) => page.locator('.list-row', { hasText: id });
+/** A change that no event tells of, as one made while nothing listened. */
+const silently = (statement: string) => sql(`SET session_replication_role = replica; ${statement}`);
+const retitle = (key: string, title: string) => `UPDATE records SET title = '${title}' WHERE key = '${key}' AND board_id = ${board}`;
+const resync = () => sql(`SELECT pg_notify('board_changes', json_build_object('board', id, 'entity', 'board', 'id', '', 'action', 'resync')::text) FROM boards WHERE slug = '${SLUG}'`);
+const many = (statement: string) => sql(statement.replace('$BOARD', board));
+const addMany = () =>
+  many(`INSERT INTO records (id, board_id, key, kind, type, title, stage, fields, created_at, updated_at)
+        SELECT gen_random_uuid(), $BOARD, 'SB-' || n, 'item', 'issue', 'One of many', 'inbox', '{}', now(), now() FROM generate_series(301, 340) n`);
+
+test('live: a resync loads what no event told of', async ({ page }) => {
+  await page.goto(`${B}/inbox`);
+  await live(page);
+  await silently(retitle('SB-206', 'Changed in silence'));
+  await page.waitForTimeout(500);
+  await expect(row(page, 'SB-206')).toContainText('A plain issue');
+  await resync();
+  await expect(row(page, 'SB-206')).toContainText('Changed in silence');
+  await live(page);
+});
+
+test('live: a stream that comes back after a drop loads what was missed', async ({ page }) => {
+  let streams = 0;
+  let back = () => {};
+  const held = new Promise<void>((r) => (back = r));
+  await page.route(`**${API}/events`, async (route) => {
+    // The first stream opens and ends at once. The browser asks again after 100 ms.
+    if (streams++ === 0) return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 100\n\n' });
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${B}/inbox`);
+  await expect(row(page, 'SB-206')).toContainText('A plain issue');
+  await expect.poll(() => streams).toBe(2);
+  await notLive(page);
+  await silently(retitle('SB-206', 'Changed during the drop'));
+  back();
+  await expect(row(page, 'SB-206')).toContainText('Changed during the drop');
+  await live(page);
+});
+
+test('live: a change made while the board loads is not missed, and the board loads once', async ({ page }) => {
+  let loads = 0;
+  let early = -1;
+  await page.route(`**${API}/events`, async (route) => {
+    await new Promise((r) => setTimeout(r, 500));
+    early = loads;
+    await route.continue();
+  });
+  await page.route(ALL, async (route) => {
+    loads++;
+    const res = await route.fetch();
+    // The change comes after the server answered, before the page has the answer.
+    if (loads === 1) {
+      await sql(retitle('SB-206', 'Changed during the load'));
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    await route.fulfill({ response: res });
+  });
+  await page.goto(`${B}/inbox`);
+  await expect(row(page, 'SB-206')).toContainText('Changed during the load');
+  await live(page);
+  expect(early).toBe(0); // the load waits for the stream
+  expect(loads).toBe(1);
+});
+
+test('live: a board shows when its stream does not answer', async ({ page }) => {
+  await page.route(`**${API}/events`, () => {}); // never answered
+  await page.goto(`${B}/inbox`);
+  await expect(row(page, 'SB-206')).toBeVisible({ timeout: 10_000 });
+  await notLive(page);
+});
+
+/** Events come one by one. A slow read of SB-205 holds those that follow, so they are read together. */
+async function holdEvents(page: Page) {
+  let reading = false;
+  await page.route(`**${API}/items/SB-205?derived=true`, async (route) => {
+    reading = true;
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.continue();
+  });
+  await sql(retitle('SB-205', 'Read slowly'));
+  await expect.poll(() => reading).toBe(true);
+}
+
+test('live: many changes at once load the board, not each record', async ({ page }) => {
+  await addMany();
+  let one = 0;
+  page.on('request', (r) => /\/items\/SB-3\d\d/.test(r.url()) && one++);
+  await page.goto(`${B}/inbox`);
+  await live(page);
+  await expect(group(page, 'Backlog')).toHaveText('43');
+  await holdEvents(page);
+  await many(`UPDATE records SET stage = 'done' WHERE board_id = $BOARD AND title = 'One of many'`);
+  await expect(group(page, 'Backlog')).toHaveText('3');
+  expect(one).toBe(0);
+  await live(page);
+});
+
+test('live: when a reload fails the board stays, says it is not live, and comes back', async ({ page }) => {
+  await addMany();
+  await page.goto(`${B}/inbox`);
+  await live(page);
+  await expect(group(page, 'Backlog')).toHaveText('43');
+  let down = true;
+  let tries = 0;
+  await page.route(ALL, (route) => (tries++, down ? route.fulfill({ status: 500, body: 'down' }) : route.continue()));
+  await holdEvents(page);
+  await many(`UPDATE records SET archived_at = now() WHERE board_id = $BOARD AND title = 'One of many'`);
+  await expect.poll(() => tries, { timeout: 10_000 }).toBeGreaterThan(1);
+  await notLive(page);
+  await expect(row(page, 'SB-206')).toBeVisible();
+  await expect(page.locator('.pm-app')).toBeVisible();
+  down = false;
+  await expect(group(page, 'Backlog')).toHaveText('3', { timeout: 15_000 });
+  await live(page);
+});
+
+test('live: a resync whose reload fails keeps the board too', async ({ page }) => {
+  await page.goto(`${B}/inbox`);
+  await live(page);
+  let tries = 0;
+  await page.route(ALL, (route) => (tries++ === 0 ? route.fulfill({ status: 500, body: 'down' }) : route.continue()));
+  await silently(retitle('SB-206', 'Changed in silence'));
+  await resync();
+  await notLive(page);
+  await expect(row(page, 'SB-206')).toContainText('A plain issue');
+  await expect(row(page, 'SB-206')).toContainText('Changed in silence', { timeout: 10_000 });
+  await live(page);
+});
+
+test('a board whose first load fails shows the error, then the board when it loads', async ({ page }) => {
+  let tries = 0;
+  await page.route(ALL, (route) => (tries++ === 0 ? route.fulfill({ status: 500, body: 'down' }) : route.continue()));
+  await page.goto(`${B}/inbox`);
+  await expect(page.locator('body')).toContainText(`Could not load ${SLUG}`);
+  await expect(row(page, 'SB-206')).toBeVisible({ timeout: 10_000 });
+  await live(page);
+});
+
+test('live: one record that never loads holds back no other, and is tried less and less', async ({ page }) => {
+  let broken = true;
+  const at: number[] = [];
+  await page.route(`**${API}/items/SB-206?derived=true`, (route) => {
+    at.push(Date.now());
+    return broken ? route.fulfill({ status: 500, body: 'poison' }) : route.continue();
+  });
+  await page.goto(`${B}/inbox`);
+  await live(page);
+  // Both in one statement, so one read holds both.
+  await sql(`UPDATE records SET title = title || ', changed' WHERE key IN ('SB-205', 'SB-206') AND board_id = ${board}`);
+  await expect(row(page, 'SB-205')).toContainText('A grill label alone, changed');
+  await notLive(page);
+  await expect(row(page, 'SB-206')).toContainText('A plain issue');
+  // With no other event, the waits grow: about 2 s, then 4 s. The count starts at the last try so far.
+  const from = at.length - 1;
+  await expect.poll(() => at.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(from + 3);
+  expect(at[from + 2] - at[from + 1]).toBeGreaterThan((at[from + 1] - at[from]) * 1.5);
+  // The next wait is 8 s. A change to another record does not wait for it.
+  await sql(retitle('SB-207', 'Changed meanwhile'));
+  await expect(row(page, 'SB-207')).toContainText('Changed meanwhile', { timeout: 3000 });
+  await notLive(page);
+  broken = false;
+  await sql(retitle('SB-207', 'Changed again'));
+  await expect(row(page, 'SB-206')).toContainText('A plain issue, changed');
+  await live(page);
+});
+
+test('a board shows when only its needs fail, and never says that nothing needs you', async ({ page }) => {
+  let down = true;
+  await page.route(`**${API}/needs`, (route) => (down ? route.fulfill({ status: 500, body: 'down' }) : route.continue()));
+  await home(page);
+  await expect(page.locator('.pm-content')).toContainText('What needs you on Facts Board could not load.');
+  await expect(page.locator('.pm-content')).not.toContainText('Could not load Facts Board');
+  expect(await groupIds(page, 'Exploring', true)).toEqual(['SB-204']);
+  await page.goto(`${B}/activity`);
+  await expect(page.locator('.pm-needs-unknown')).toHaveText('What needs you could not load.');
+  await notLive(page);
+  await page.locator('.pm-nav button', { hasText: 'Activity' }).hover();
+  await expect(page.getByRole('tooltip')).toHaveText('What needs you could not load.');
+  down = false;
+  await expect(page.locator('.pm-needs .list-row')).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.locator('.pm-needs-unknown')).toHaveCount(0);
+  await live(page);
+});
+
+test('home says nothing needs you only when every board answered', async ({ page }) => {
+  // Every board but this one answers with nothing.
+  const nothing = { questions: [], urgent: [], nextUp: [], backlog: { count: 0, cap: 30, over: 0 }, heap: 0 };
+  let down = true;
+  await page.route('**/api/boards/*/needs', (route) => (down && route.request().url().includes(SLUG) ? route.fulfill({ status: 500, body: 'down' }) : route.fulfill({ json: nothing })));
+  await home(page);
+  await expect(page.locator('.pm-needs-unknown')).toBeVisible();
+  await expect(page.locator('.pm-content')).not.toContainText('Nothing needs you.');
+  down = false;
+  await home(page);
+  await expect(page.locator('.pm-summary')).toContainText('Nothing needs you.');
+});
+
+test('activity fades a closed record as it fades a done one', async ({ page }) => {
+  await sql(`UPDATE records SET stage = 'done', done_at = now() WHERE key = 'SB-205' AND board_id = ${board}`);
+  await page.goto(`${B}/activity`);
+  const faded = page.locator('.pm-activity .pm-activity-done');
+  await expect(faded.filter({ hasText: 'SB-205' })).toHaveCount(1);
+  await expect(faded.filter({ hasText: 'SB-202' })).toHaveCount(1); // closed
+  await expect(faded).toHaveCount(2);
+});
+
+test('live: a change that comes during a read that fails does not wait for the retry', async ({ page }) => {
+  let reads = 0;
+  await page.route(`**${API}/items/SB-206?derived=true`, async (route) => {
+    reads++;
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.fulfill({ status: 500, body: 'poison' });
+  });
+  await page.goto(`${B}/inbox`);
+  await live(page);
+  await sql(retitle('SB-206', 'Never read'));
+  await expect.poll(() => reads).toBe(1);
+  await sql(retitle('SB-207', 'Changed during the read'));
+  const t = Date.now();
+  await expect(row(page, 'SB-207')).toContainText('Changed during the read', { timeout: 10_000 });
+  // One second for the read that fails and one for the next. The wait for a retry would add two.
+  expect(Date.now() - t).toBeLessThan(3000);
 });

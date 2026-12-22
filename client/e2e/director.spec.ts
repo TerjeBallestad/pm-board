@@ -173,7 +173,7 @@ test.describe('three days later', () => {
 });
 
 test('a board or an archive that does not load says so', async ({ page }) => {
-  await page.route('**/api/boards/e2e/needs', (route) => route.fulfill({ status: 500, body: 'down' }));
+  await page.route('**/api/boards/e2e/items?derived=true', (route) => route.fulfill({ status: 500, body: 'down' }));
   await page.route('**/api/boards/e2e-two/items/archived?derived=true', (route) => route.abort());
   await home(page);
   await expect(page.locator('.pm-summary')).toContainText('1 board could not load.');

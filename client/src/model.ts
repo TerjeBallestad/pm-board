@@ -19,8 +19,9 @@ export interface Board {
   designs: Design[];
   plans: Plan[];
   sprints: Sprint[];
-  /** What waits for Terje, next up and the backlog's count (GET /needs). */
-  needs: Needs;
+  /** What waits for Terje, next up and the backlog's count (GET /needs). Null: it did not load, so
+   *  what needs Terje is unknown, which is not the same as nothing. */
+  needs: Needs | null;
 }
 
 /**
@@ -255,8 +256,10 @@ export interface NeedsYou {
   when?: string;
 }
 
-/** What the server says waits for Terje (GET /needs), one entry per record, newest first. */
-export function needsYou(b: Board): NeedsYou[] {
+/** What the server says waits for Terje (GET /needs), one entry per record, newest first. Null when
+ *  /needs did not load: say so, never that nothing needs him. */
+export function needsYou(b: Board): NeedsYou[] | null {
+  if (!b.needs) return null;
   const time = (t?: string) => (t ? Date.parse(t) || 0 : 0);
   const index = byId(b.items);
   const out = new Map<string, NeedsYou>();

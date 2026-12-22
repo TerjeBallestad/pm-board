@@ -20,6 +20,7 @@ export const VIEWS = [
   // What the 1.x rail held: what needs you, and the activity (DD-039 has no rail that stays open).
   { view: 'activity', label: 'Activity', icon: Activity },
 ];
+export const NEEDS_UNKNOWN = 'What needs you could not load.';
 /** "1 needs you", "2 need you": the Activity view's count, in words. */
 const needYou = (n: number) => `${n} ${n === 1 ? 'needs' : 'need'} you`;
 
@@ -40,7 +41,8 @@ export type ViewName = (typeof VIEWS)[number]['view'] | 'project';
 
 export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; projectId?: string; onQuickOpen: () => void }) {
   const { board, kinds, toggleKind, live } = useBoardCtx();
-  const counts = { ...navCounts(board), activity: needsYou(board).length || null } as Record<string, number | null>;
+  const needs = needsYou(board);
+  const counts = { ...navCounts(board), activity: needs?.length || null } as Record<string, number | null>;
   const go = (v: string) => navigate(`/${board.slug}/${v}`);
 
   const inHand = new Set(projectsInHand(board).map((p) => p.id));
@@ -79,7 +81,7 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
       </Tooltip>
       <nav className="pm-nav flex flex-col gap-px">
         {VIEWS.map((v) => (
-          <NavItem key={v.view} hint={v.view === 'activity' && counts.activity ? needYou(counts.activity) : null}>
+          <NavItem key={v.view} hint={v.view !== 'activity' ? null : !needs ? NEEDS_UNKNOWN : counts.activity ? needYou(counts.activity) : null}>
             <NavRow label={v.label} count={v.view in counts ? counts[v.view] : null} active={view === v.view} icon={v.icon} onClick={() => go(v.view)} />
           </NavItem>
         ))}

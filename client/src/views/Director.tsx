@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon, ListRow, NavRow, SearchInput, StatusDot, Tooltip } from '@terjeballestad/bob';
 import { ArrowRight, Layers, ListChecks } from 'lucide-react';
-import { api, type BoardSummary, type Item, type Needs, type Plan, type Progress, type Sprint, type Task } from '../api';
+import { api, type BoardSummary, type Item, type Plan, type Progress, type Sprint, type Task } from '../api';
 import { NavItem } from '../components/Frame';
 import { boardChip, BoardRecordRow, needParts, PriorityIcon, RowChip, withSecondary } from '../components/RowParts';
 import { isClaimLive } from '../components/status';
@@ -288,7 +288,7 @@ function buildSections(ready: Ready[]) {
   for (const { board: b } of ready) {
     const item = (id: string) => b.items.find((i) => i.id === id);
     // Needs you: the server's list, one row per record, newest first.
-    for (const n of needsYou(b)) {
+    for (const n of needsYou(b) ?? []) {
       const kind = b.plans.some((p) => p.id === n.opens) ? 'plan' : 'item';
       needs.push({ key: `${b.slug}:${n.id}`, board: b, id: n.id, when: n.when, href: hrefFor(b.slug, kind, item(n.opens) ?? { id: n.opens }), ...needParts(n), kind: 'item' });
     }
@@ -312,7 +312,7 @@ function buildSections(ready: Ready[]) {
       if (isOpen(i) && isClaimLive(i, b.config.claimTtlHours)) inProgress.push({ key: `${b.slug}:${i.id}`, board: b, id: i.id, when: i.assignedAt ?? undefined, href: hrefFor(b.slug, 'item', i), kind: 'item' });
     }
     for (const p of openPlans) for (const t of p.tasks || []) if (t.status === 'in_progress') inProgress.push(taskRow(b, p, t));
-    for (const x of b.needs.nextUp) {
+    for (const x of b.needs?.nextUp ?? []) {
       const i = item(x.id);
       // Triage's reason is secondary text after the title, and in full on hover.
       nextUp.push({ key: `${b.slug}:${x.id}`, board: b, id: x.id, when: i?.createdAt, href: hrefFor(b.slug, 'item', i ?? x), title: x.reason ? withSecondary(i ? displayTitle(i) : x.title, x.reason) : undefined, kind: 'item' });
@@ -387,6 +387,8 @@ export function DirectorView() {
 
   const sections = useMemo(() => buildSections(ready), [ready]);
   const failed = (boards ?? []).filter((x) => x.error).length;
+  // Boards that show, but whose /needs did not load: then "nothing needs you" is not known.
+  const unknown = ready.filter((x) => !x.board.needs);
 
   const query = q.trim();
   const found = useMemo(() => (query ? searchRows(ready.map((x) => x.board), archives?.items ?? null, query) : null), [query, ready, archives]);
@@ -419,7 +421,8 @@ export function DirectorView() {
           {!boards && !error && line('Loading every board…')}
           {boards?.length === 0 && line('No boards yet. Import one with PmBoard.Api import.')}
           {boards?.filter((x) => x.error).map((x) => <div key={x.summary.slug} className="px-1 py-2 text-body text-danger">{`Could not load ${x.summary.name}: ${x.error}`}</div>)}
-          {!!boards?.length && !found && <p className="pm-summary mb-4 px-1 text-base text-secondary">{summaryLine(sections, failed)}</p>}
+          {unknown.map((x) => <div key={x.summary.slug} className="pm-needs-unknown px-1 py-2 text-body text-danger">{`What needs you on ${x.summary.name} could not load.`}</div>)}
+          {!!boards?.length && !found && <p className="pm-summary mb-4 px-1 text-base text-secondary">{summaryLine(sections, failed, unknown.length > 0)}</p>}
           {!!boards?.length && (
             <div className={cx(list, 'pm-director')} style={idWidth(all.map((r) => r.id))}>
               {found ? (
@@ -437,7 +440,7 @@ export function DirectorView() {
                 </>
               ) : (
                 <>
-                  <Group name="Needs you" count={sections.needs.length} mark={<StatusDot state="solid" color="var(--text-orange)" size={7} square className="pm-group-mark" />} empty={line('Nothing needs you.')}>
+                  <Group name="Needs you" count={sections.needs.length} mark={<StatusDot state="solid" color="var(--text-orange)" size={7} square className="pm-group-mark" />} empty={line(unknown.length ? 'Not known: see above.' : 'Nothing needs you.')}>
                     <Capped rows={sections.needs} />
                   </Group>
                   <Group name="Projects" count={sections.projects.length} mark={groupMark('ring', 0.5)} empty={line('No project has an open plan.')}>
@@ -488,11 +491,11 @@ const are = (n: number) => (n === 1 ? 'is' : 'are');
 
 /** One line from real counts: what needs Terje, what is next and in progress, what got done in the
  *  Done section's window, and the boards that did not load. */
-function summaryLine(s: Sections, failed: number) {
+function summaryLine(s: Sections, failed: number, unknown: boolean) {
   const kinds = (k: Row['kind']) => s.done.filter((r) => r.kind === k).length;
   const done = [count(kinds('task'), 'task', 'tasks'), count(kinds('item'), 'item', 'items'), count(kinds('plan'), 'plan', 'plans')].filter((x) => !x.startsWith('0 '));
   const parts = [
-    s.needs.length ? `${count(s.needs.length, 'needs', 'need')} you.` : 'Nothing needs you.',
+    s.needs.length ? `${count(s.needs.length, 'needs', 'need')} you.` : unknown ? '' : 'Nothing needs you.',
     s.nextUp.length ? `${s.nextUp.length} ${are(s.nextUp.length)} next up.` : '',
     s.inProgress.length ? `${s.inProgress.length} ${are(s.inProgress.length)} in progress.` : '',
     done.length ? `${[done.slice(0, -1).join(', '), done.at(-1)].filter(Boolean).join(' and ')} done ${s.window}.` : '',
@@ -512,7 +515,7 @@ function BoardsSidebar({ boards }: { boards: Loaded[] | null }) {
       </div>
       <nav className="pm-boards flex flex-col gap-px">
         {boards?.map(({ summary, board }) => {
-          const needs: Needs | undefined = board?.needs;
+          const needs = board?.needs;
           const hint = needs ? `Backlog ${needs.backlog.count} of ${needs.backlog.cap}. ${needs.heap === 1 ? '1 capture waits' : `${needs.heap} captures wait`} for triage.` : null;
           return (
             <NavItem key={summary.slug} hint={hint}>

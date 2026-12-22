@@ -234,6 +234,27 @@ test("the inbox groups by DD-043's states, as Linear does: a band with a count, 
   await expect(groupRows(page, 'Backlog')).toHaveCount(2);
 });
 
+test('after the DD-043 migration, a label gives the kind that the title prefix gave', async ({ page }) => {
+  // SB-060: a grill label, no prefix. SB-061: no label. SB-062: a research label, and one that is no kind.
+  const item = (id: string, title: string, extra: object = {}) => ({ id, type: 'issue', stage: 'inbox', title, open: true, group: 'backlog', blockedBy: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', ...extra });
+  await withItems(page, {}, [
+    item('SB-060', 'Should a frozen week show its chip', { labels: ['grill'] }),
+    item('SB-061', 'How the door feels'),
+    item('SB-062', 'Measure the sync cost', { labels: ['research', 'perf'] }),
+  ]);
+  await page.goto(`${B}/inbox`);
+  await expect(chip(rowOf(page, 'SB-060'), 'label')).toHaveText('Grill');
+  await expect(chip(rowOf(page, 'SB-060'), 'label').locator('.pm-chip-dot')).toHaveClass(/(^| )bg-kind-grill( |$)/);
+  await expect(chip(rowOf(page, 'SB-062'), 'label')).toHaveText('Research');
+  await expect(chip(rowOf(page, 'SB-061'), 'label')).toHaveCount(0);
+  // The label is the ticket's kind too (ticketKind): the sidebar counts it, and its filter keeps it.
+  const kind = (name: string) => page.locator('.pm-sidebar .nav-row', { has: page.locator('.nav-row-label', { hasText: new RegExp(`^${name}$`) }) });
+  await expect(kind('Research')).toContainText('1');
+  await kind('Research').click();
+  await expect(rowOf(page, 'SB-062')).toBeVisible();
+  await expect(rowOf(page, 'SB-060')).toHaveCount(0);
+});
+
 test('with the plain fixture the inbox shows only its groups that have rows', async ({ page }) => {
   // SB-001 and SB-003: not urgent, no open task names them, not marked exploring.
   await page.goto(`${B}/inbox`);
