@@ -28,7 +28,7 @@ public static class TriageRoutes
         g.MapGet("/captures", Heap);
         g.MapGet("/captures/{key}", One);
         g.MapPost("/captures/{key}/resolve", (string slug, string key, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, w => ResolveOne(w, key)));
-        g.MapGet("/triage", Overview);
+        g.MapGet("/triage", Overview).RequireRateLimiting(HeavyReads.Policy);
         g.MapPost("/triage", (string slug, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, Apply));
         g.MapPost("/items/expire", (string slug, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, Expire));
     }
@@ -339,13 +339,14 @@ public static class TriageRoutes
         if (await ReadRoutes.Board(db, slug) is not { } board) return ReadRoutes.NotFound();
         var facts = await BoardFacts.Load(db, board);
         var heap = await db.Captures.AsNoTracking().Where(c => c.BoardId == board.Id && c.ResolvedAt == null).OrderBy(c => c.CreatedAt).ThenBy(c => c.Key).ToListAsync();
-        var live = (await ReadRoutes.Live(db, board, RecordKind.Item).ToListAsync())
+        var live = (await ReadRoutes.Live(db, board, RecordKind.Item).WithoutBody().ToListAsync())
             .Where(r => BoardFacts.IsOpen(r) && !facts.IsPermanent(r))
             .OrderBy(r => r.Key, StringComparer.Ordinal)
             .ToList();
         var since = DateTimeOffset.UtcNow.AddDays(-RecentArchiveDays);
         var archived = (await db.Records.AsNoTracking()
                 .Where(r => r.BoardId == board.Id && r.Kind == RecordKind.Item && r.ArchivedAt != null && r.ArchivedAt > since)
+                .WithoutBody()
                 .ToListAsync())
             .Where(r => !facts.IsPermanent(r))
             .OrderBy(r => r.Key, StringComparer.Ordinal)

@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
 using PmBoard.Api.Data;
 
 namespace PmBoard.Api.Boards;
@@ -41,8 +41,15 @@ public sealed record ListQuery(bool Sort, int? Limit, string[]? Fields, IResult?
 
     private static ListQuery Refused(string message) => new(false, null, null, Write.Error(400, message));
 
+    /// <summary>The rows in key order, with their bodies only when the answer has them.</summary>
+    public Task<List<Record>> Rows(IQueryable<Record> q)
+    {
+        q = q.OrderBy(r => r.Key);
+        return (Fields is null || Fields.Contains("body") ? q : q.WithoutBody()).ToListAsync();
+    }
+
     /// <summary>The rows (in key order) sorted, cut and shaped as the query asks.</summary>
-    public async Task<IResult> Answer(BoardDb db, HttpResponse res, List<Record> rows, BoardFacts? derived = null)
+    public IResult Answer(BoardDb db, HttpResponse res, List<Record> rows, BoardFacts? derived = null)
     {
         if (Sort)
         {
@@ -54,15 +61,7 @@ public sealed record ListQuery(bool Sort, int? Limit, string[]? Fields, IResult?
             res.Headers[TotalHeader] = rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (rows.Count > n) rows = rows[^n..];
         }
-        var shaped = await ReadRoutes.Shape(db, rows, derived);
-        if (Fields is { } keys)
-        {
-            foreach (var o in shaped.Select(x => x!.AsObject()))
-            {
-                foreach (var k in o.Select(kv => kv.Key).Where(k => !keys.Contains(k)).ToList()) o.Remove(k);
-            }
-        }
-        return Results.Json(shaped);
+        return Results.Json(ReadRoutes.Stream(db, rows, derived, Fields));
     }
 
     /// <summary>

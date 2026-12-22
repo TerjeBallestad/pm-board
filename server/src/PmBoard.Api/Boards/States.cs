@@ -100,7 +100,7 @@ public sealed partial class BoardFacts
         var config = new BoardConfig(board);
         var facts = new BoardFacts { Permanent = config.NonSweep(), _config = config, _now = DateTimeOffset.UtcNow };
         // IsOpen, as SQL can run it.
-        var plans = await ReadRoutes.Live(db, board, RecordKind.Plan).Where(p => p.Stage != "done" && p.Stage != "closed").ToListAsync();
+        var plans = await ReadRoutes.Live(db, board, RecordKind.Plan).Where(p => p.Stage != "done" && p.Stage != "closed").Select(p => new { p.Id, p.Key }).ToListAsync();
         var planIds = plans.Select(p => p.Id).ToList();
         var planKey = plans.ToDictionary(p => p.Id, p => p.Key);
         foreach (var p in plans) facts._openPlans.Add(p.Key);
@@ -137,16 +137,18 @@ public sealed partial class BoardFacts
     /// </summary>
     private static async Task<Dictionary<string, ProjectProgress>> Progress(BoardDb db, Board board, BoardFacts facts)
     {
-        var plans = await ReadRoutes.Live(db, board, RecordKind.Plan).Where(p => p.SprintKey != null).ToDictionaryAsync(p => p.Id);
+        var plans = await ReadRoutes.Live(db, board, RecordKind.Plan).Where(p => p.SprintKey != null)
+            .Select(p => new { p.Id, SprintKey = p.SprintKey!, Open = p.Stage != "done" && p.Stage != "closed" })
+            .ToDictionaryAsync(p => p.Id);
         var tasks = await db.Records.AsNoTracking()
             .Where(t => t.Kind == RecordKind.Task && t.ParentId != null && plans.Keys.Contains(t.ParentId.Value))
             .Select(t => new { Plan = t.ParentId!.Value, Done = t.Status == "done" })
             .ToListAsync();
-        var issues = (await ReadRoutes.Live(db, board, RecordKind.Item).Where(i => i.SprintKey != null).ToListAsync())
+        var issues = (await ReadRoutes.Live(db, board, RecordKind.Item).Where(i => i.SprintKey != null).WithoutBody().ToListAsync())
             .Where(i => !facts.IsPermanent(i) && i.Stage != "closed");
         var progress = issues.GroupBy(i => i.SprintKey!)
             .ToDictionary(g => g.Key, g => new ProjectProgress(g.Count(i => !IsOpen(i)), g.Count(), "issues"));
-        foreach (var g in tasks.Where(t => t.Done || IsOpen(plans[t.Plan])).GroupBy(t => plans[t.Plan].SprintKey!))
+        foreach (var g in tasks.Where(t => t.Done || plans[t.Plan].Open).GroupBy(t => plans[t.Plan].SprintKey))
         {
             progress[g.Key] = new ProjectProgress(g.Count(t => t.Done), g.Count(), "tasks");
         }
@@ -260,13 +262,13 @@ public sealed partial class BoardFacts
     /// The columns of a plan's tasks, by the same rules: {TASK-001: {column, blockers}}. A task that a
     /// done or closed plan left undone was dropped, so it is not here; its done tasks are.
     /// </summary>
-    private JsonObject Work(JsonArray tasks)
+    private JsonObject Work(IEnumerable<Record> tasks)
     {
         var work = new JsonObject();
         foreach (var t in tasks)
         {
-            var key = (string)t!["id"]!;
-            if ((string?)t["status"] == "done")
+            var key = t.Key;
+            if (t.Status == "done")
             {
                 work[key] = new JsonObject { ["column"] = WorkColumn.Done };
             }
@@ -311,9 +313,9 @@ public sealed partial class BoardFacts
     /// The derived fields a read adds with ?derived=true. Every record: open. An item: state, group,
     /// plan, exploring, needsYou and questions; column, and what it rests on: task, blockers, claimed and
     /// claimUntil (when the claim lapses: no event says so). A plan: work, its tasks' columns. A
-    /// project: progress, when the facts were loaded with it.
+    /// project: progress, when the facts were loaded with it. <paramref name="tasks"/> are a plan's.
     /// </summary>
-    public void Decorate(JsonObject o, Record item)
+    public void Decorate(JsonObject o, Record item, IEnumerable<Record>? tasks = null)
     {
         o["open"] = IsOpen(item);
         if (item.Kind == RecordKind.Sprint)
@@ -321,7 +323,7 @@ public sealed partial class BoardFacts
             var p = _progress.GetValueOrDefault(item.Key) ?? new ProjectProgress(0, 0, "issues");
             o["progress"] = new JsonObject { ["done"] = p.Done, ["total"] = p.Total, ["of"] = p.Of };
         }
-        if (item.Kind == RecordKind.Plan) o["work"] = Work(o["tasks"] as JsonArray ?? []);
+        if (item.Kind == RecordKind.Plan) o["work"] = Work(tasks ?? []);
         if (item.Kind != RecordKind.Item) return;
         o["state"] = State(item);
         if (Group(item) is { } group) o["group"] = group;

@@ -129,8 +129,21 @@ jobs:
         env:
           PMB_PG: postgres://pm_board:pm_board@localhost:5432/pm_board
 
+  # The published server under the cluster's memory limit, loaded as the dashboard's Home loads it.
+  memory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tools/memory-check.mjs
+
   image:
-    needs: [server, client, e2e, golden-write]
+    needs: [server, client, e2e, golden-write, memory]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

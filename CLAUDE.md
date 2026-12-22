@@ -30,6 +30,7 @@ shared/   glossary.js: 0.x's glossary module, unchanged, plain ESM (its test enf
 shared/   also knowledge-base.js: the CLI appends knowledge-base results to prompts with it (DD-017)
 tools/    export-v0.mjs, compare-read.mjs, compare-write.mjs, compare-cli.mjs, compare-export.mjs, v0-board.mjs: read 0.x
           boards with the 0.x code itself; fixtures/write-board is the golden checks' 0.x board
+          memory-check.mjs: the server under the cluster's memory limit, on generated boards
           migrate-dd043.mjs: the one-time migration of every board to DD-043 (dry run by default)
 ```
 
@@ -62,6 +63,14 @@ PMB_PG=postgres://pm_board:pm_board@localhost:55433/pm_board node tools/compare-
 PMB_PG=postgres://pm_board:pm_board@localhost:55433/pm_board node tools/compare-cli.mjs --expected   # DD-024
 PMB_PG=postgres://pm_board:pm_board@localhost:55433/pm_board node tools/compare-export.mjs   # the exporter
 PMB_PG=postgres://pm_board:pm_board@localhost:55433/pm_board node --test tools/migrate-dd043.test.mjs   # DD-043 migration
+```
+
+When you touch the server's reads, `Program.cs` or the packages, or what the dashboard loads, run the
+memory check (CI runs it too): the published server at the cluster's 384 MiB, loaded as Home loads it.
+It needs only Docker, and takes about 15 s. If Home reads something new, add it to `READS` there.
+
+```sh
+node tools/memory-check.mjs
 ```
 
 When you touch the read side (routes, V0Json, the importer), also run the golden check against the

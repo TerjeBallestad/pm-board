@@ -22,15 +22,25 @@ var connectionString =
     builder.Configuration.GetConnectionString("pmboard")
     ?? throw new InvalidOperationException("ConnectionStrings:pmboard is not set");
 
-builder.Services.AddNpgsqlDataSource(connectionString);
-builder.Services.AddDbContext<BoardDb>(o =>
-    o.UseNpgsql(connectionString).UseSnakeCaseNamingConvention()
-);
+// One pool for everything, and a small one. Npgsql's own maximum is 100 connections, more than the
+// cluster's Postgres gives to all its apps (50): then a burst of reads failed with "too many clients
+// already". A request waits for a free connection in place of that. The connection string can set its own.
+var pool = new NpgsqlConnectionStringBuilder(connectionString);
+if (!pool.ShouldSerialize("Maximum Pool Size")) pool.MaxPoolSize = 15;
+builder.Services.AddNpgsqlDataSource(pool.ConnectionString);
+// With no connection string, EF takes the data source above.
+builder.Services.AddDbContext<BoardDb>(o => o.UseNpgsql().UseSnakeCaseNamingConvention());
 
 TokenAuth.AddTokenAuth(builder.Services);
 
 builder.Services.AddSingleton<BoardEvents>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BoardEvents>());
+
+builder.Services.AddHeavyReads();
+// An answer fits in the server's buffer whole (the largest list is 5 MB, 1.5 MB compressed), so a read
+// ends when its answer is made, not when the browser has it. With the default, 64 KB, a few browsers
+// that stop reading, as on a phone that sleeps, held every place in HeavyReads and no list answered.
+builder.WebHost.UseSockets(o => o.MaxWriteBufferSize = 2 * 1024 * 1024);
 
 // The reads are JSON, up to megabytes for one list, and shrink to a fraction (CAP-045). JSON only: an
 // event stream must reach the browser event by event. EnableForHttps, as TLS ends at the proxy in the
@@ -80,6 +90,7 @@ app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapGet(
     "/api/health",

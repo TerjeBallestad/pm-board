@@ -17,7 +17,7 @@ public static partial class QuestionRoutes
         g.MapGet("/questions", List);
         g.MapGet("/questions/{key}", One);
         g.MapPost("/questions/{key}/answer", (string slug, string key, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, w => Answer(w, key)));
-        g.MapGet("/needs", Needs);
+        g.MapGet("/needs", Needs).RequireRateLimiting(HeavyReads.Policy);
     }
 
     private static async Task<IResult> Ask(Write w)
@@ -114,7 +114,7 @@ public static partial class QuestionRoutes
         var facts = await BoardFacts.Load(db, board);
         var open = await db.Questions.AsNoTracking().Where(x => x.BoardId == board.Id && x.AnsweredAt == null).OrderBy(x => x.CreatedAt).ThenBy(x => x.Key).ToListAsync();
         // Every live item: UrgentWork, NextUp and InBacklog each leave out the resolved ones.
-        var live = (await ReadRoutes.Live(db, board, RecordKind.Item).ToListAsync()).OrderBy(r => r.Key, StringComparer.Ordinal).ToList();
+        var live = (await ReadRoutes.Live(db, board, RecordKind.Item).WithoutBody().ToListAsync()).OrderBy(r => r.Key, StringComparer.Ordinal).ToList();
         return Results.Json(
             new JsonObject
             {

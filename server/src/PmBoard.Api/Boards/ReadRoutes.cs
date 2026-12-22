@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -43,18 +44,18 @@ public static class ReadRoutes
                 if (stage is not null) q = q.Where(r => r.Stage == stage);
                 if (priority is not null) q = q.Where(r => r.Priority == priority);
                 if (sprintId is not null) q = q.Where(r => r.SprintKey == sprintId);
-                var items = await q.OrderBy(r => r.Key).ToListAsync();
+                var items = await lq.Rows(q);
                 if (frontier == "true")
                 {
-                    items = Frontier(p, items, await Live(db, p, RecordKind.Item).ToListAsync(), allClaims == "true");
+                    items = Frontier(p, items, await Live(db, p, RecordKind.Item).WithoutBody().ToListAsync(), allClaims == "true");
                 }
                 if (label is not null) items = items.Where(r => HasLabel(r, label)).ToList();
                 // DD-043's derived states: added only when asked, so the 0.x shape stays as it was.
                 var facts = derived == "true" || state is not null ? await BoardFacts.Load(db, p) : null;
                 if (state is not null) items = items.Where(r => facts!.State(r) == state).ToList();
-                return await lq.Answer(db, res, items, derived == "true" ? facts : null);
+                return lq.Answer(db, res, items, derived == "true" ? facts : null);
             }
-        );
+        ).RequireRateLimiting(HeavyReads.Policy);
 
         g.MapGet(
             "/items/archived",
@@ -64,9 +65,9 @@ public static class ReadRoutes
                 var q = db.Records.Where(r => r.BoardId == p.Id && r.Kind == RecordKind.Item && r.ArchivedAt != null);
                 if (type is not null) q = q.Where(r => r.Type == type);
                 var rows = await q.OrderBy(r => r.Key).ToListAsync();
-                return Results.Json(await Shape(db, rows, await Facts(db, p, RecordKind.Item, derived)));
+                return Results.Json(Stream(db, rows, await Facts(db, p, RecordKind.Item, derived)));
             }
-        );
+        ).RequireRateLimiting(HeavyReads.Policy);
 
         g.MapGet("/items/{key}", (string slug, string key, BoardDb db, string? derived) => One(db, slug, RecordKind.Item, key, derived));
 
@@ -79,9 +80,9 @@ public static class ReadRoutes
                 if (await Board(db, slug) is not { } p) return NotFound();
                 var q = Live(db, p, RecordKind.Design);
                 if (sprintId is not null) q = q.Where(r => r.SprintKey == sprintId);
-                return await lq.Answer(db, res, await q.OrderBy(r => r.Key).ToListAsync(), await Facts(db, p, RecordKind.Design, derived));
+                return lq.Answer(db, res, await lq.Rows(q), await Facts(db, p, RecordKind.Design, derived));
             }
-        );
+        ).RequireRateLimiting(HeavyReads.Policy);
         g.MapGet("/designs/{key}", (string slug, string key, BoardDb db, string? derived) => One(db, slug, RecordKind.Design, key, derived));
 
         g.MapGet(
@@ -93,9 +94,9 @@ public static class ReadRoutes
                 if (await Board(db, slug) is not { } p) return NotFound();
                 var q = Live(db, p, RecordKind.Plan);
                 if (sprintId is not null) q = q.Where(r => r.SprintKey == sprintId);
-                return await lq.Answer(db, res, await q.OrderBy(r => r.Key).ToListAsync(), await Facts(db, p, RecordKind.Plan, derived));
+                return lq.Answer(db, res, await lq.Rows(q), await Facts(db, p, RecordKind.Plan, derived));
             }
-        );
+        ).RequireRateLimiting(HeavyReads.Policy);
         g.MapGet("/plans/{key}", (string slug, string key, BoardDb db, string? derived) => One(db, slug, RecordKind.Plan, key, derived));
 
         g.MapGet(
@@ -105,9 +106,9 @@ public static class ReadRoutes
                 var lq = ListQuery.Parse(sort, limit, fields);
                 if (lq.Refusal is { } refused) return refused;
                 if (await Board(db, slug) is not { } p) return NotFound();
-                return await lq.Answer(db, res, await Live(db, p, RecordKind.Sprint).OrderBy(r => r.Key).ToListAsync(), await Facts(db, p, RecordKind.Sprint, derived));
+                return lq.Answer(db, res, await lq.Rows(Live(db, p, RecordKind.Sprint)), await Facts(db, p, RecordKind.Sprint, derived));
             }
-        );
+        ).RequireRateLimiting(HeavyReads.Policy);
         g.MapGet(
             "/sprints/{key}",
             async (string slug, string key, BoardDb db, string? derived) =>
@@ -127,7 +128,7 @@ public static class ReadRoutes
                 }
                 return Results.Json(o);
             }
-        );
+        ).RequireRateLimiting(HeavyReads.Policy);
 
         // One task by its key, with the key of its plan. 0.x had no such route: a task was read
         // through its plan, so `pm get TASK-NNN` printed the whole plan (DD-026).
@@ -185,35 +186,72 @@ public static class ReadRoutes
         return r is null ? NotFound() : Results.Json((await Shape(db, [r], await Facts(db, p, kind, derived)))[0]);
     }
 
-    /// <summary>The 0.x JSON for each record, with its comments, and a plan's tasks in plan order. With facts, the derived fields too.</summary>
+    /// <summary>The records without their bodies: a body is most of an item, and a read that only counts or
+    /// sorts items has no use for it. Every other column of Record is here.</summary>
+    internal static IQueryable<Record> WithoutBody(this IQueryable<Record> q) =>
+        q.Select(r => new Record
+        {
+            Id = r.Id, BoardId = r.BoardId, Key = r.Key, Prefix = r.Prefix, Number = r.Number, Kind = r.Kind, Type = r.Type,
+            ParentId = r.ParentId, Position = r.Position, Title = r.Title, Stage = r.Stage, Status = r.Status, Priority = r.Priority,
+            SprintKey = r.SprintKey, BlockedBy = r.BlockedBy, Assignee = r.Assignee, AssignedAt = r.AssignedAt,
+            CreatedAt = r.CreatedAt, UpdatedAt = r.UpdatedAt, DoneAt = r.DoneAt, ArchivedAt = r.ArchivedAt, Fields = r.Fields,
+        });
+
+    /// <summary>All of <see cref="Stream"/> at once, for a caller that needs the whole answer.</summary>
     internal static async Task<JsonArray> Shape(BoardDb db, List<Record> records, BoardFacts? facts = null)
     {
-        var ids = records.Select(r => r.Id).ToList();
-        var tasks = await db.Records.AsNoTracking()
-            .Where(t => t.ParentId != null && ids.Contains(t.ParentId.Value))
-            .OrderBy(t => t.Position)
-            .ToListAsync();
-        var all = ids.Concat(tasks.Select(t => t.Id)).ToList();
-        var comments = (await db.Comments.AsNoTracking().Where(c => all.Contains(c.RecordId)).ToListAsync())
-            .OrderBy(c => c.Position)
-            .ThenBy(c => c.Seq)
-            .ToLookup(c => c.RecordId);
-        var tasksByPlan = tasks.ToLookup(t => t.ParentId!.Value);
+        var shaped = new JsonArray();
+        await foreach (var o in Stream(db, records, facts)) shaped.Add((JsonNode)o);
+        return shaped;
+    }
 
-        var shaped = new JsonArray(
-            records
-                .Select(r => (JsonNode)V0Json.Record(
+    /// <summary>How many records <see cref="Stream"/> holds with their tasks and comments at a time.</summary>
+    private const int Batch = 20;
+
+    /// <summary>
+    /// The 0.x JSON for each record, with its comments, and a plan's tasks in plan order. With facts, the
+    /// derived fields too. With <paramref name="keys"/>, only those keys, and it does not read the tasks'
+    /// text and the comments when no key needs them.
+    ///
+    /// It reads and shapes a few records at a time, and the answer is written as they come: the plans of
+    /// one real board are 5 MB of JSON and several times that in objects, and Home asks for every board.
+    /// </summary>
+    internal static async IAsyncEnumerable<JsonObject> Stream(BoardDb db, List<Record> records, BoardFacts? facts = null, string[]? keys = null, [EnumeratorCancellation] CancellationToken stop = default)
+    {
+        bool Wants(string key) => keys is null || keys.Contains(key);
+        foreach (var batch in records.Chunk(Batch))
+        {
+            var ids = batch.Select(r => r.Id).ToList();
+            List<Record> tasks = [];
+            if (Wants("tasks") || Wants("work"))
+            {
+                var q = db.Records.AsNoTracking().Where(t => t.ParentId != null && ids.Contains(t.ParentId.Value)).OrderBy(t => t.Position);
+                // The derived `work` needs only which tasks there are, and which are done.
+                tasks = Wants("tasks")
+                    ? await q.ToListAsync(stop)
+                    : await q.Select(t => new Record { Id = t.Id, Key = t.Key, Kind = t.Kind, ParentId = t.ParentId, Status = t.Status }).ToListAsync(stop);
+            }
+            List<Guid> commented = [.. Wants("comments") || Wants("progressNotes") ? ids : [], .. Wants("tasks") ? tasks.Select(t => t.Id) : []];
+            var comments = (commented.Count == 0 ? [] : await db.Comments.AsNoTracking().Where(c => commented.Contains(c.RecordId)).ToListAsync(stop))
+                .OrderBy(c => c.Position)
+                .ThenBy(c => c.Seq)
+                .ToLookup(c => c.RecordId);
+            var tasksByPlan = tasks.ToLookup(t => t.ParentId!.Value);
+            foreach (var r in batch)
+            {
+                var o = V0Json.Record(
                     r,
                     comments[r.Id].ToList(),
-                    r.Kind == RecordKind.Plan ? tasksByPlan[r.Id].Select(t => (t, (IReadOnlyList<Comment>)comments[t.Id].ToList())).ToList() : null
-                ))
-                .ToArray()
-        );
-        if (facts is not null)
-        {
-            for (var i = 0; i < records.Count; i++) facts.Decorate(shaped[i]!.AsObject(), records[i]);
+                    r.Kind == RecordKind.Plan && Wants("tasks") ? tasksByPlan[r.Id].Select(t => (t, (IReadOnlyList<Comment>)comments[t.Id].ToList())).ToList() : null
+                );
+                facts?.Decorate(o, r, tasksByPlan[r.Id]);
+                if (keys is not null)
+                {
+                    foreach (var k in o.Select(kv => kv.Key).Where(k => !keys.Contains(k)).ToList()) o.Remove(k);
+                }
+                yield return o;
+            }
         }
-        return shaped;
     }
 
     /// <summary>

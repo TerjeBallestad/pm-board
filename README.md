@@ -207,6 +207,9 @@ and never writes into a folder that exists.
   ⌘K searches every board, its archive too. The client reads each board with `?derived=true` and
   its `/needs`, and stays live over the one stream at `/api/events`.
 - JSON answers are compressed (brotli or gzip) when the client asks. The event streams never are.
+- The reads of a whole list or board run three at a time, and the others wait their turn
+  (`Boards/HeavyReads.cs`): the server has 384 MiB. A read of one record does not wait.
+  `node tools/memory-check.mjs` checks the memory under that limit, and CI runs it.
 
 ## Tokens
 
