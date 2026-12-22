@@ -691,6 +691,8 @@ const addTo = (slug: string, key: string, title: string, stage: string, archived
   );
 const newBoard = (slug: string, name: string) => sql(`INSERT INTO boards (id, slug, name, config) VALUES (gen_random_uuid(), $1, $2, '{}')`, [slug, name]);
 const search = async (page: Page, text: string) => {
+  // The shortcut listens once the app has rendered; a key pressed before that is lost.
+  await expect(page.locator('.pm-boards')).toContainText('Second Board');
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('.pm-qo-input').fill(text);
 };
