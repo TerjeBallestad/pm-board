@@ -10,10 +10,10 @@
 //   done                  done: Bob's disc with the cut-out check, in the accent
 //   closed                canceled: the disc with the cut-out x (closed without being done)
 //   a live claim          live: the full pie that pulses, while an agent holds the ticket
-// A project (a sprint) is a ring filled by its resolved tickets, or done once it is not active.
+// A project (a sprint) is a ring filled by its progress, or done once it is completed.
 import { StatusDot, type StatusShape } from '@terjeballestad/bob';
 import type { Item, Plan } from '../api';
-import { computeProjects, projectProgress, taskProgress, type Board } from '../model';
+import { isOpen, taskProgress, type Board } from '../model';
 import { sentence } from './kinds';
 
 export const DEFAULT_STAGES = ['inbox', 'exploring', 'sdd', 'planned', 'done'];
@@ -49,7 +49,7 @@ export function isClaimLive(item: Item, ttlHours: number | null | undefined, now
 }
 
 function planStatus(p: Plan, stages: string[]): Status {
-  if (p.stage === 'done' || p.stage === 'closed') return stageStatus(p.stage, stages);
+  if (!isOpen(p)) return stageStatus(p.stage, stages);
   const { done, total } = taskProgress(p);
   if (!total) return stageStatus(p.stage || 'planned', stages);
   return { shape: 'ring', progress: done / total, label: `${sentence(p.stage || 'planned')}, ${done} of ${total} tasks done` };
@@ -60,7 +60,7 @@ export function recordStatus(b: Board, id: string): Status | null {
   const stages = b.config.stages?.length ? b.config.stages : DEFAULT_STAGES;
   const item = b.items.find((i) => i.id === id);
   if (item) {
-    if (item.stage !== 'done' && item.stage !== 'closed' && isClaimLive(item, b.config.claimTtlHours)) {
+    if (isOpen(item) && isClaimLive(item, b.config.claimTtlHours)) {
       return { shape: 'live', label: `Claimed by ${item.assignee}` };
     }
     return stageStatus(item.stage, stages);
@@ -69,11 +69,11 @@ export function recordStatus(b: Board, id: string): Status | null {
   if (design) return stageStatus(design.stage || 'sdd', stages);
   const plan = b.plans.find((p) => p.id === id);
   if (plan) return planStatus(plan, stages);
-  const project = computeProjects(b).find((p) => p.id === id);
+  const project = b.sprints.find((p) => p.id === id);
   if (project) {
-    if (project.status && project.status !== 'active') return { shape: 'done', label: 'Done' };
-    const { resolved, total } = projectProgress(project);
-    return { shape: 'ring', progress: total ? resolved / total : 0, label: `${resolved} of ${total} resolved` };
+    if (!isOpen(project)) return { shape: 'done', label: 'Done' };
+    const { done, total, of } = project.progress;
+    return { shape: 'ring', progress: total ? done / total : 0, label: `${done} of ${total} ${of} done` };
   }
   return null;
 }

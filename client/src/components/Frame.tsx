@@ -1,7 +1,7 @@
 import { Icon, NavRow, SearchInput, SectionLabel, SegToggle, StatusDot, Tooltip } from '@terjeballestad/bob';
 import { Activity, Archive, Check, ChevronsUpDown, ArrowUpRight, BookOpen, Box, FileText, Inbox, ListChecks, Scale, Search, SquareKanban } from 'lucide-react';
 import { useBoardCtx } from '../BoardContext';
-import { collectNeedsYou, computeProjects, isResolvedStage, isTicket, KINDS, navCounts, projectProgress, ticketKind } from '../model';
+import { computeProjects, isOpen, KINDS, navCounts, needsYou, openIssues, projectsInHand, ticketKind } from '../model';
 import { cx, monoDim } from '../classes';
 import { navigate } from '../router';
 import { KindMark, sentence } from './kinds';
@@ -40,17 +40,13 @@ export type ViewName = (typeof VIEWS)[number]['view'] | 'project';
 
 export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; projectId?: string; onQuickOpen: () => void }) {
   const { board, kinds, toggleKind, live } = useBoardCtx();
-  const counts = { ...navCounts(board), activity: collectNeedsYou(board).length || null } as Record<string, number | null>;
+  const counts = { ...navCounts(board), activity: needsYou(board).length || null } as Record<string, number | null>;
   const go = (v: string) => navigate(`/${board.slug}/${v}`);
 
-  const projects = computeProjects(board).filter((p) => {
-    if (p.id === projectId) return true;
-    if (p.status !== 'active') return false;
-    const { resolved, total } = projectProgress(p);
-    return total === 0 || resolved < total;
-  });
+  const inHand = new Set(projectsInHand(board).map((p) => p.id));
+  const projects = computeProjects(board).filter((p) => p.id === projectId || inHand.has(p.id));
   const shown = projects.slice(0, 12);
-  const open = board.items.filter((i) => isTicket(i, board.config) && !isResolvedStage(i.stage));
+  const open = openIssues(board);
 
   return (
     // The sidebar sits on the frame, with no divider to the content panel (DD-039).
@@ -91,16 +87,16 @@ export function Sidebar({ view, projectId, onQuickOpen }: { view: ViewName; proj
       <SectionLabel className="mt-3.5">Projects</SectionLabel>
       <div className="pm-projects flex flex-col gap-px">
         {shown.map((p) => {
-          const { resolved, total } = projectProgress(p);
+          const { done: finished, total } = p.sprint.progress;
           const active = view === 'project' && projectId === p.id;
-          const done = p.status !== 'active';
+          const done = !isOpen(p);
           return (
             <NavRow
               key={p.id}
               label={
                 <span className="flex w-full min-w-0 items-center gap-2">
                   <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                  {done ? <Icon icon={Check} label="Done" className="pm-project-done shrink-0" /> : <span className={cx(monoDim, 'shrink-0')}>{`${resolved}/${total}`}</span>}
+                  {done ? <Icon icon={Check} label="Done" className="pm-project-done shrink-0" /> : <span className={cx(monoDim, 'shrink-0')}>{`${finished}/${total}`}</span>}
                 </span>
               }
               active={active}

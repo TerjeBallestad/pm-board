@@ -13,7 +13,7 @@ import { Chip, Icon, ListRow, Tooltip, type ChipTone, type IconComponent } from 
 import { Ban, Box, Check, ChevronDown, Flag, Layers, Link2, ListChecks, MessageSquare } from 'lucide-react';
 import type { Design, Item, Plan } from '../api';
 import { cx } from '../classes';
-import { activePlanOf, byId, taskProgress, unresolvedBlockers, type ActivityEvent, type Board } from '../model';
+import { byId, isOpen, taskProgress, unresolvedBlockers, type ActivityEvent, type Board, type NeedsYou } from '../model';
 import { KIND_CLASS, sentence } from './kinds';
 import { isClaimLive, StatusMark, recordStatus } from './status';
 
@@ -163,14 +163,12 @@ const projectChip = (b: Board, sprintId?: string | null) => {
   ) : null;
 };
 
-const planChip = (b: Board, item: Item) => {
-  const plan = item.stage === 'done' || item.stage === 'closed' ? null : activePlanOf(b, item);
-  return plan ? (
+const planChip = (item: Item) =>
+  item.plan ? (
     <RowChip key="plan" kind="plan" rank={2} icon={ListChecks} iconLabel="In plan" mono>
-      {plan}
+      {item.plan}
     </RowChip>
   ) : null;
-};
 
 const commentsChip = (n: number) =>
   n ? (
@@ -188,7 +186,7 @@ const blockerChip = (blockers: string[]) =>
   ) : null;
 
 const claimChip = (b: Board, item: Item) =>
-  item.stage !== 'done' && item.stage !== 'closed' && isClaimLive(item, b.config.claimTtlHours) ? (
+  isOpen(item) && isClaimLive(item, b.config.claimTtlHours) ? (
     // The status shape after the id names the claim ("Claimed by claude"), so the flag is decorative.
     <RowChip key="claim" kind="claim" rank={1} tone="claim" icon={Flag}>
       {item.assignee}
@@ -243,12 +241,30 @@ export const actorChip = (ev: ActivityEvent) => (
   </RowChip>
 );
 
-/** Needs you: why the record waits on Terje ("Grill session"). Orange: a state that needs you. */
-export const reasonChip = (reason: string) => (
-  <RowChip key="reason" kind="reason" rank={1} tone="orange">
-    {reason}
+const reasonChip = (word: string, tone: 'orange' | 'danger') => (
+  <RowChip key={`reason:${word}`} kind="reason" rank={1} tone={tone}>
+    {word}
   </RowChip>
 );
+
+/** The title, then grey secondary text (a question, triage's reason); the text in full on hover. */
+export function withSecondary(title: string, text: string) {
+  return (
+    <Tooltip label={text} delay="rail">
+      <span className="pm-row-hint">
+        {title}
+        <span className="pm-row-reason text-body text-muted">{text}</span>
+      </span>
+    </Tooltip>
+  );
+}
+
+/** Needs you, on Home and on a board: why the record waits for Terje, and the newest question after
+ *  its title. An urgent record with no question keeps its own title. */
+export const needParts = (n: NeedsYou) => ({
+  chips: [...(n.questions.length ? [reasonChip('Question', 'orange')] : []), ...(n.urgent ? [reasonChip('Urgent', 'danger')] : [])],
+  title: n.questions.length ? withSecondary(n.title, n.questions[0].text) : undefined,
+});
 
 // One index per items array, not one per row: a large board has hundreds of rows (TASK-042 review).
 const indexes = new WeakMap<Item[], Map<string, Item>>();
@@ -276,8 +292,8 @@ export function recordChips(b: Board, rec: Rec | null): ReactNode[] {
   if (!rec) return [];
   if (rec.kind === 'item') {
     const t = rec.e;
-    const blockers = t.stage === 'done' || t.stage === 'closed' ? [] : unresolvedBlockers(t, itemIndex(b.items));
-    return [labelChip(rowLabel(t).label), blockerChip(blockers), planChip(b, t), projectChip(b, t.sprintId), commentsChip((t.comments || []).length), claimChip(b, t)].filter(Boolean);
+    const blockers = isOpen(t) ? unresolvedBlockers(t, itemIndex(b.items)) : [];
+    return [labelChip(rowLabel(t).label), blockerChip(blockers), planChip(t), projectChip(b, t.sprintId), commentsChip((t.comments || []).length), claimChip(b, t)].filter(Boolean);
   }
   if (rec.kind === 'plan') return [tasksChip(rec.e), projectChip(b, rec.e.sprintId)].filter(Boolean);
   return [linkedChip(rec.e), projectChip(b, rec.e.sprintId)].filter(Boolean);

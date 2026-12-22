@@ -4,13 +4,13 @@ import { useBoardCtx } from '../BoardContext';
 import {
   authorAvatar,
   byId,
-  computeProjects,
   displayTitle,
   findEntity,
-  isResolvedStage,
-  projectProgress,
+  isOpen,
+  progressWords,
   splitByFrontier,
   startCommand,
+  taskProgress,
   ticketKind,
   unresolvedBlockers,
   type EntityKind,
@@ -356,7 +356,7 @@ function ItemDetail({ item }: { item: Item }) {
             <span className={dimText}>{relativeTime(item.assignedAt)}</span>
           </div>
         )}
-        <RefChips label="waits on" ids={item.blockedBy || []} done={(b) => !index.get(b) || isResolvedStage(index.get(b)!.stage)} />
+        <RefChips label="waits on" ids={item.blockedBy || []} done={(b) => !index.get(b) || !isOpen(index.get(b)!)} />
         <RefChips label="related" ids={item.related || []} />
         {item.body ? <Markdown text={item.body} /> : <p className={dimText}>No description</p>}
         {isDecision && <Tests tests={item.tests} />}
@@ -383,9 +383,9 @@ function DesignDetail({ d }: { d: Design }) {
   const linked = (d.linkedItems || d.itemIds || [])
     .map((x) => index.get(x))
     .filter((x): x is Item => !!x)
-    .sort((a, b) => Number(isResolvedStage(a.stage)) - Number(isResolvedStage(b.stage)));
+    .sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)));
   const frontier = new Set(splitByFrontier(linked, board.items).frontier.map((t) => t.id));
-  const resolved = linked.filter((t) => isResolvedStage(t.stage)).length;
+  const resolved = linked.filter((t) => !isOpen(t)).length;
   const sprint = board.sprints.find((s) => s.id === d.sprintId);
   return (
     <>
@@ -398,7 +398,7 @@ function DesignDetail({ d }: { d: Design }) {
             <SectionLabel action={<span className={monoDim}>{linked.length} · {resolved} resolved</span>}>Tickets</SectionLabel>
             <div className="mt-1.5 mb-4.5 flex flex-col">
               {linked.map((t) => {
-                const done = isResolvedStage(t.stage);
+                const done = !isOpen(t);
                 const hot = frontier.has(t.id);
                 const blockers = unresolvedBlockers(t, index);
                 return (
@@ -431,7 +431,7 @@ function PlanDetail({ p }: { p: Plan }) {
   const [openTask, setOpenTask] = useState<string | null>(null);
   const ctx = typeof p.context === 'object' && p.context ? p.context : {};
   const tasks = p.tasks || [];
-  const done = tasks.filter((t) => t.status === 'done').length;
+  const { done } = taskProgress(p);
   const sprint = board.sprints.find((s) => s.id === p.sprintId);
   const dd = Array.isArray(ctx.designDecisions) ? ctx.designDecisions.map((x) => `- ${x}`).join('\n') : ctx.designDecisions;
   return (
@@ -517,16 +517,13 @@ function PlanDetail({ p }: { p: Plan }) {
 }
 
 function SprintDetail({ s }: { s: Sprint }) {
-  const { board } = useBoardCtx();
-  const p = computeProjects(board).find((x) => x.id === s.id);
-  const prog = p ? projectProgress(p) : { resolved: 0, total: 0 };
   return (
     <>
       <Header
         id={s.id}
         kind={null}
         chip="Project"
-        sub={`${prog.resolved}/${prog.total} resolved${s.status === 'completed' ? ' · completed' : ''}`}
+        sub={`${progressWords(s.progress)}${s.status === 'completed' ? ' · completed' : ''}`}
         start={{ entity: s, kind: 'sprint' }}
       />
       <div className={slideBody}>

@@ -1,7 +1,9 @@
-// Everything the board derives on the client, ported from 0.x's dashboard/app.js so 1.x shows the
-// same thing: ticket kinds from title prefixes, the frontier split, projects (sprints), counts,
-// "needs you", and the activity feed. Read-only: nothing here writes.
-import type { BoardConfig, Comment, Design, Item, Plan, Sprint } from './api';
+// How the dashboard arranges a board, ported from 0.x's dashboard/app.js: ticket kinds from title
+// prefixes, the frontier split, projects (sprints), counts and the activity feed. Read-only: nothing
+// here writes. What is open, active, exploring or in the backlog, what needs Terje and a project's
+// progress are the server's facts (DD-044 point 7; api.ts): this file reads them, with no rule of
+// its own.
+import type { BoardConfig, Comment, Design, IssueGroup, Item, Needs, Plan, Progress, Question, Sprint } from './api';
 
 export const KINDS = ['research', 'probe', 'grill', 'task', 'gap'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -17,6 +19,8 @@ export interface Board {
   designs: Design[];
   plans: Plan[];
   sprints: Sprint[];
+  /** What waits for Terje, next up and the backlog's count (GET /needs). */
+  needs: Needs;
 }
 
 /**
@@ -54,9 +58,15 @@ export function isTicket(item: Item, config: BoardConfig): boolean {
   return item.type !== 'decision' && !nonFrontierTypes(config).has(item.type);
 }
 
-export function isResolvedStage(stage?: string): boolean {
-  return stage === 'done' || stage === 'closed';
-}
+/**
+ * Open or resolved, for an item, a design, a plan or a project: the server's fact. Closed is
+ * resolved. Every view asks here; none reads `stage` for it. (`stage === 'done'` asks something
+ * else: was it finished, not given up.)
+ */
+export const isOpen = (e: { open: boolean }): boolean => e.open;
+
+/** The board's open issues: every item the server puts in a group. */
+export const openIssues = (b: Board): Item[] => b.items.filter((i) => i.group);
 
 export function byId(items: Item[]): Map<string, Item> {
   return new Map(items.map((i) => [i.id, i]));
@@ -67,7 +77,7 @@ export function unresolvedBlockers(item: Item, index: Map<string, Item>): string
   const blockers = Array.isArray(item.blockedBy) ? item.blockedBy : [];
   return blockers.filter((id) => {
     const b = index.get(id);
-    return b && !isResolvedStage(b.stage);
+    return b && isOpen(b);
   });
 }
 
@@ -80,7 +90,7 @@ export function splitByFrontier(tickets: Item[], all: Item[]) {
   const blocked: Item[] = [];
   const resolved: Item[] = [];
   for (const t of tickets) {
-    if (isResolvedStage(t.stage)) resolved.push(t);
+    if (!isOpen(t)) resolved.push(t);
     else if (unresolvedBlockers(t, index).length > 0) blocked.push(t);
     else frontier.push(t);
   }
@@ -94,7 +104,7 @@ export interface ProjectView {
   id: string;
   name: string;
   destination: string;
-  status?: string;
+  open: boolean;
   tickets: Item[];
   sprint: Sprint;
 }
@@ -105,30 +115,37 @@ export function computeProjects(b: Board): ProjectView[] {
     id: s.id,
     name: s.name || s.id,
     destination: s.problemStatement || '',
-    status: s.status,
+    open: isOpen(s),
     tickets: b.items.filter((i) => i.sprintId === s.id && isTicket(i, b.config)),
     sprint: s,
   }));
   projects.sort((x, y) => {
-    const ax = x.status === 'active' ? 0 : 1;
-    const ay = y.status === 'active' ? 0 : 1;
+    const ax = isOpen(x) ? 0 : 1;
+    const ay = isOpen(y) ? 0 : 1;
     if (ax !== ay) return ax - ay;
     return (y.sprint.createdAt || '').localeCompare(x.sprint.createdAt || '');
   });
   return projects;
 }
 
-export function projectProgress(p: ProjectView) {
-  return { resolved: p.tickets.filter((t) => isResolvedStage(t.stage)).length, total: p.tickets.length };
+/** The open projects with an open ticket or plan, or with nothing in them yet. */
+export function projectsInHand(b: Board): ProjectView[] {
+  return computeProjects(b).filter((p) => {
+    const work = [...p.tickets, ...b.plans.filter((pl) => pl.sprintId === p.id)];
+    return isOpen(p) && (!work.length || work.some(isOpen));
+  });
 }
 
+/** A project's progress in words: "8/9 tasks done". */
+export const progressWords = (p: Progress) => `${p.done}/${p.total} ${p.of} done`;
+
 export function navCounts(b: Board) {
-  const open = b.items.filter((i) => isTicket(i, b.config) && !isResolvedStage(i.stage));
+  const open = openIssues(b);
   return {
     inbox: open.filter((i) => i.stage === 'inbox').length,
     tickets: open.length,
-    documents: b.designs.filter((d) => d.stage !== 'done').length,
-    plans: b.plans.filter((p) => p.stage !== 'done').length,
+    documents: b.designs.filter(isOpen).length,
+    plans: b.plans.filter(isOpen).length,
     decisions: b.items.filter((i) => i.type === 'decision').length,
     glossary: b.items.filter((i) => i.type === 'term').length,
   };
@@ -217,7 +234,7 @@ export function collectActivity(b: Board): ActivityEvent[] {
     // When it was resolved: doneAt. 0.x took updatedAt, so any later patch (the DD-043 migration
     // retitled hundreds of done items) dated it again.
     const when = i.doneAt || i.updatedAt;
-    if (isTicket(i, b.config) && isResolvedStage(i.stage) && when) {
+    if (isTicket(i, b.config) && !isOpen(i) && when) {
       events.push({ when, author: 'board', text: displayTitle(i).slice(0, 110), refId: i.id, verb: 'resolved' });
     }
   }
@@ -225,40 +242,38 @@ export function collectActivity(b: Board): ActivityEvent[] {
   return events.slice(0, 30);
 }
 
+/** A record that waits for Terje, and why: open questions on it, or it is urgent. */
 export interface NeedsYou {
-  label: string;
-  refId: string;
+  id: string;
+  /** The record to open: a task's is its plan, as the detail panel shows tasks inside their plan. */
+  opens: string;
+  title: string;
+  /** Newest first. */
+  questions: Question[];
+  urgent: boolean;
+  /** When the newest question was asked, or when the urgent item was made. */
+  when?: string;
 }
 
-export function collectNeedsYou(b: Board): NeedsYou[] {
-  const needs: NeedsYou[] = [];
+/** What the server says waits for Terje (GET /needs), one entry per record, newest first. */
+export function needsYou(b: Board): NeedsYou[] {
+  const time = (t?: string) => (t ? Date.parse(t) || 0 : 0);
   const index = byId(b.items);
-  for (const t of b.items) {
-    if (!isTicket(t, b.config) || isResolvedStage(t.stage)) continue;
-    const kind = ticketKind(t);
-    if (!isHitl(kind)) continue;
-    if (unresolvedBlockers(t, index).length > 0) continue;
-    needs.push({ label: `${kind === 'grill' ? 'Grill' : 'Probe'} session on`, refId: t.id });
+  const out = new Map<string, NeedsYou>();
+  const entry = (id: string, title: string) => {
+    const item = index.get(id);
+    const plan = b.plans.find((p) => p.tasks?.some((t) => t.id === id));
+    const n = out.get(id) ?? { id, opens: plan?.id ?? id, title: item ? displayTitle(item) : title, questions: [], urgent: false, when: item?.createdAt };
+    out.set(id, n);
+    return n;
+  };
+  for (const q of b.needs.questions) entry(q.on, q.onTitle || q.on).questions.push(q);
+  for (const u of b.needs.urgent) entry(u.id, u.title).urgent = true;
+  for (const n of out.values()) {
+    n.questions.sort((x, y) => time(y.createdAt) - time(x.createdAt));
+    n.when = n.questions[0]?.createdAt ?? n.when;
   }
-  for (const p of b.plans) {
-    if (p.stage === 'done') continue;
-    for (const t of p.tasks || []) {
-      if (t.status === 'in_progress' && /terje|feel.?gate|play session/i.test(`${t.verification || ''} ${t.title || ''}`)) {
-        needs.push({ label: 'Feel-gate on', refId: p.id });
-        break;
-      }
-    }
-  }
-  for (const t of b.items) {
-    if (!isTicket(t, b.config) || isResolvedStage(t.stage)) continue;
-    const last = (t.comments || []).at(-1);
-    if (!last) continue;
-    if (authorAvatar(last.author).tone !== 'gold' && /ruling|options for|awaiting|needs terje/i.test(`${t.title} ${last.text || ''}`)) {
-      needs.push({ label: 'Ruling on', refId: t.id });
-    }
-  }
-  const seen = new Set<string>();
-  return needs.filter((n) => (seen.has(n.refId) ? false : (seen.add(n.refId), true))).slice(0, 5);
+  return [...out.values()].sort((x, y) => time(y.when) - time(x.when));
 }
 
 /** Decisions grouped as 0.x does: this week, last week, then by month ("fading by design"). */
@@ -281,53 +296,5 @@ export function decisionGroups(decisions: Item[]) {
   return groups;
 }
 
-/** Per plans array: each open task to its plan, each key an open task names to its plan, and the
- *  open plans. Built once, so a list of hundreds of issues does not scan every task's text for
- *  every row. */
-const planLinks = new WeakMap<Plan[], { tasks: Map<string, string>; links: Map<string, string>; open: Set<string> }>();
-
-/**
- * The open plan an issue is linked to (DD-043's "active"), or null, as the server's BoardFacts.ActivePlan
- * answers it: first the issue's own link (`taskId`) to an open task of an open plan; then, for data
- * from before the link, an open task whose title, description, steps or verification names the
- * issue's key, or an open plan in the issue's `related`.
- */
-export function activePlanOf(b: Board, item: Item): string | null {
-  let cache = planLinks.get(b.plans);
-  if (!cache) {
-    const tasks = new Map<string, string>();
-    const links = new Map<string, string>();
-    for (const p of b.plans) {
-      if (p.stage === 'done' || p.stage === 'closed') continue;
-      for (const t of p.tasks || []) {
-        if (t.status === 'done') continue;
-        tasks.set(t.id, p.id);
-        const text = [t.title, t.description, Array.isArray(t.steps) ? t.steps.join('\n') : t.steps, t.verification].join('\n');
-        // Whole keys only: "SB-123" names SB-123, not SB-12.
-        for (const m of text.matchAll(/\b[A-Z]+-\d+\b/g)) if (!links.has(m[0])) links.set(m[0], p.id);
-      }
-    }
-    const open = new Set(b.plans.filter((p) => p.stage !== 'done' && p.stage !== 'closed').map((p) => p.id));
-    planLinks.set(b.plans, (cache = { tasks, links, open }));
-  }
-  const { tasks, links, open } = cache;
-  return (item.taskId && tasks.get(item.taskId)) || links.get(item.id) || (item.related || []).find((r) => open.has(r)) || null;
-}
-
-/** DD-043's groups for an issue list, in order. The first that holds wins. */
-export const ISSUE_GROUPS = ['urgent', 'active', 'exploring', 'backlog'] as const;
-export type IssueGroup = (typeof ISSUE_GROUPS)[number];
-
-/**
- * Urgent: critical (or urgent) priority. Active: linked to an open plan task (activePlanOf).
- * Exploring: the exploring flag or stage, or a grill or probe label or title prefix, the sessions an
- * item needs before it can join a plan. Backlog: the rest.
- */
-export function issueGroup(b: Board, item: Item): IssueGroup {
-  const p = (item.priority || '').toLowerCase();
-  if (p === 'critical' || p === 'urgent') return 'urgent'; // priorityLevel's urgent (RowParts)
-  if (activePlanOf(b, item)) return 'active';
-  const kind = ticketKind(item);
-  if (item.exploring || item.stage === 'exploring' || kind === 'grill' || kind === 'probe') return 'exploring';
-  return 'backlog';
-}
+/** An issue list's groups (Item.group), in order. */
+export const ISSUE_GROUPS: readonly IssueGroup[] = ['urgent', 'active', 'exploring', 'backlog'];

@@ -1,4 +1,16 @@
-// The 1.x read API answers with 0.x's JSON (server/Boards/V0Json.cs), so these are 0.x's shapes.
+// The 1.x read API answers with 0.x's JSON (server/Boards/V0Json.cs), so these are 0.x's shapes. The
+// client reads every list with ?derived=true, which adds the facts the server derives (BoardFacts in
+// server/Boards/States.cs, DD-044 point 7). Show those facts: never work them out again here.
+
+/** The groups of an open issue, in a list's order. The server puts each open issue in one. */
+export type IssueGroup = 'urgent' | 'active' | 'exploring' | 'backlog';
+
+/** A project's one progress number (DD-044 point 8), and what it counts. */
+export interface Progress {
+  done: number;
+  total: number;
+  of: 'tasks' | 'issues';
+}
 
 export interface Comment {
   id: string;
@@ -34,6 +46,12 @@ export interface Item {
   labels?: string[];
   /** DD-043: needs a grill or probe session before it can join a plan. */
   exploring?: boolean;
+  /** Derived: not done, not closed, not archived. */
+  open: boolean;
+  /** Derived: the group it stands in; absent when it is resolved, archived, a decision or a term. */
+  group?: IssueGroup;
+  /** Derived: the open plan it works under. */
+  plan?: string;
 }
 
 export interface TestEntry {
@@ -51,6 +69,8 @@ export interface Design {
   itemIds?: string[];
   linkedItems?: string[];
   tests?: TestEntry[];
+  /** Derived, as an item's. */
+  open: boolean;
   comments?: Comment[];
   createdAt?: string;
   updatedAt?: string;
@@ -77,6 +97,8 @@ export interface Plan {
   context?: { setupNotes?: string; relevantFiles?: string[]; designDecisions?: string | string[] } | string;
   tasks?: Task[];
   comments?: Comment[];
+  /** Derived, as an item's: a closed plan is not open. */
+  open: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -91,6 +113,10 @@ export interface Sprint {
   comments?: Comment[];
   createdAt?: string;
   completedAt?: string | null;
+  /** Derived: not completed. */
+  open: boolean;
+  /** Derived. */
+  progress: Progress;
 }
 
 export interface EntityTypeMeta {
@@ -145,15 +171,28 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+type ListName = 'items' | 'designs' | 'plans' | 'sprints';
+/** The derived fields of each list (the server's BoardFacts.Decorate) that this client shows. */
+export const DERIVED = {
+  items: ['open', 'group', 'plan'],
+  designs: ['open'],
+  plans: ['open'],
+  sprints: ['open', 'progress'],
+} as const satisfies Record<ListName, readonly string[]>;
+
+const list = <T>(slug: string, name: string, signal?: AbortSignal) => get<T[]>(`/api/boards/${slug}/${name}?derived=true`, signal);
+
 export const api = {
   boards: (signal?: AbortSignal) => get<BoardSummary[]>('/api/boards', signal),
   config: (slug: string, signal?: AbortSignal) => get<BoardConfig>(`/api/boards/${slug}/config`, signal),
-  items: (slug: string, signal?: AbortSignal) => get<Item[]>(`/api/boards/${slug}/items`, signal),
-  archived: (slug: string, signal?: AbortSignal) => get<Item[]>(`/api/boards/${slug}/items/archived`, signal),
-  designs: (slug: string, signal?: AbortSignal) => get<Design[]>(`/api/boards/${slug}/designs`, signal),
-  plans: (slug: string, signal?: AbortSignal) => get<Plan[]>(`/api/boards/${slug}/plans`, signal),
-  sprints: (slug: string, signal?: AbortSignal) => get<Sprint[]>(`/api/boards/${slug}/sprints`, signal),
-  one: <T>(slug: string, entity: string, id: string) => get<T>(`/api/boards/${slug}/${entity}s/${encodeURIComponent(id)}`),
+  items: (slug: string, signal?: AbortSignal) => list<Item>(slug, 'items', signal),
+  archived: (slug: string, signal?: AbortSignal) => list<Item>(slug, 'items/archived', signal),
+  designs: (slug: string, signal?: AbortSignal) => list<Design>(slug, 'designs', signal),
+  plans: (slug: string, signal?: AbortSignal) => list<Plan>(slug, 'plans', signal),
+  sprints: (slug: string, signal?: AbortSignal) => list<Sprint>(slug, 'sprints', signal),
+  one: <T>(slug: string, name: ListName, id: string, signal?: AbortSignal) => get<T>(`/api/boards/${slug}/${name}/${encodeURIComponent(id)}?derived=true`, signal),
+  /** Only the derived fields of every record in a list. */
+  derived: (slug: string, name: ListName, signal?: AbortSignal) => get<{ id: string }[]>(`/api/boards/${slug}/${name}?derived=true&fields=id,${DERIVED[name].join(',')}`, signal),
   needs: (slug: string, signal?: AbortSignal) => get<Needs>(`/api/boards/${slug}/needs`, signal),
   eventsUrl: (slug: string) => `/api/boards/${slug}/events`,
 };

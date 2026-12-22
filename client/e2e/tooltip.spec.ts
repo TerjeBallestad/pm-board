@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectTooltip, MOD, tooltip } from './tooltips';
+import { withQuestion } from './db';
 
 // SB-038: Bob 2.3's Tooltip in place of native title text. A control with a key shows its label
 // and one chip per key; the sidebar's rows and the list rows wait Bob's rail delay (1s), Search,
@@ -13,6 +14,10 @@ import { expectTooltip, MOD, tooltip } from './tooltips';
 //   and no z-index rule: each failed its test.
 
 const B = '/e2e';
+
+// SB-002 has a question, so the Activity view has a Needs you section.
+test.beforeEach(({ page }) => withQuestion(page));
+
 // Bob's delays, less 10ms for the page clock's rounding: still far from 0, and from each other.
 const TOOLBAR = 360;
 const RAIL = 990;
@@ -121,7 +126,7 @@ test('keyboard focus shows the tooltip at once', async ({ page }) => {
 
 test('"+ N more" projects is a button that names itself and opens search', async ({ page }) => {
   // Thirteen more open projects than the fixture's one: the sidebar shows twelve.
-  await page.route('**/api/boards/e2e/sprints', async (route) => {
+  await page.route('**/api/boards/e2e/sprints?derived=true', async (route) => {
     const sprints = await (await route.fetch()).json();
     const more = Array.from({ length: 13 }, (_, i) => ({ ...sprints[0], id: `SPRINT-${100 + i}`, name: `Extra ${i + 1}`, createdAt: `2026-11-${String(i + 1).padStart(2, '0')}T00:00:00.000Z` }));
     await route.fulfill({ json: [...sprints, ...more] });
@@ -136,7 +141,7 @@ test('"+ N more" projects is a button that names itself and opens search', async
 });
 
 test("a frontier card's claim shows how long ago it was claimed, on hover", async ({ page }) => {
-  await page.route('**/api/boards/e2e/items', async (route) => {
+  await page.route('**/api/boards/e2e/items?derived=true', async (route) => {
     const items = await (await route.fetch()).json();
     const at = new Date(Date.now() - 2 * 3600_000).toISOString();
     await route.fulfill({ json: items.map((i: { id: string }) => (i.id === 'SB-001' ? { ...i, assignee: 'claude', assignedAt: at } : i)) });

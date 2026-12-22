@@ -9,12 +9,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon, ListRow, NavRow, SearchInput, StatusDot, Tooltip } from '@terjeballestad/bob';
 import { ArrowRight, Layers, ListChecks } from 'lucide-react';
-import { api, type BoardSummary, type Item, type Needs, type Plan, type Question, type Sprint, type Task } from '../api';
+import { api, type BoardSummary, type Item, type Needs, type Plan, type Progress, type Sprint, type Task } from '../api';
 import { NavItem } from '../components/Frame';
-import { boardChip, BoardRecordRow, PriorityIcon, RowChip } from '../components/RowParts';
+import { boardChip, BoardRecordRow, needParts, PriorityIcon, RowChip, withSecondary } from '../components/RowParts';
 import { isClaimLive } from '../components/status';
 import { cx, emptyInline, hoverRow, monoDim, plainButton } from '../classes';
-import { displayTitle, isResolvedStage, isTicket, issueGroup, taskProgress, type Board } from '../model';
+import { displayTitle, isOpen, needsYou, taskProgress, type Board } from '../model';
 import { navigate } from '../router';
 import { shortTime } from '../time';
 import { loadBoard } from '../useBoard';
@@ -23,11 +23,10 @@ import { Group, groupMark, hinted, idWidth, list } from './Lists';
 interface Loaded {
   summary: BoardSummary;
   board: Board | null;
-  needs: Needs | null;
   error?: string;
 }
 
-/** Every board, with its needs, loaded in parallel. One failing board does not hide the others. */
+/** Every board, loaded in parallel. One failing board does not hide the others. */
 function useAllBoards() {
   const [boards, setBoards] = useState<Loaded[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,9 +39,9 @@ function useAllBoards() {
       .then((list) =>
         Promise.all(
           list.map((summary) =>
-            Promise.all([loadBoard(summary.slug, ctrl.signal), api.needs(summary.slug, ctrl.signal)]).then(
-              ([board, needs]): Loaded => ({ summary, board, needs }),
-              (e: Error): Loaded => ({ summary, board: null, needs: null, error: e.message }),
+            loadBoard(summary.slug, ctrl.signal).then(
+              (board): Loaded => ({ summary, board }),
+              (e: Error): Loaded => ({ summary, board: null, error: e.message }),
             ),
           ),
         ),
@@ -124,24 +123,6 @@ function DirectorRow({ row }: { row: Row }) {
   );
 }
 
-/** The title, then grey secondary text (a question, triage's reason); the text in full on hover. */
-function withSecondary(title: string, text: string) {
-  return (
-    <Tooltip label={text} delay="rail">
-      <span className="pm-row-hint">
-        {title}
-        <span className="pm-row-reason text-body text-muted">{text}</span>
-      </span>
-    </Tooltip>
-  );
-}
-
-const reason = (word: string, tone: 'orange' | 'danger') => (
-  <RowChip key={`reason:${word}`} kind="reason" rank={1} tone={tone}>
-    {word}
-  </RowChip>
-);
-
 // ---------- Plans and tasks ----------
 
 /** "Task 4: the director view" is "the director view": the id already says which task. */
@@ -214,14 +195,14 @@ function TaskRow({ row, plan, task }: { row: Row; plan: Plan; task: Task }) {
   );
 }
 
-/** A project with open plans, or the open plans of no open project (sprint null). */
+/** A project with open plans, or the open plans of no open project (sprint null). A project's
+ *  progress is its own; with no project it is the tasks of the plans shown. */
 interface ProjectGroup {
   key: string;
   board: Board;
   sprint: Sprint | null;
   plans: Row[];
-  done: number;
-  total: number;
+  progress: Progress;
   when?: string;
 }
 
@@ -260,19 +241,19 @@ function searchRows(boards: Board[], archives: Map<string, Item[]> | null, q: st
   for (const b of boards) {
     for (const i of b.items) {
       if (!matches(i, words)) continue;
-      const resolved = isResolvedStage(i.stage);
+      const resolved = !isOpen(i);
       put(resolved, { key: `${b.slug}:${i.id}`, board: b, id: i.id, when: (resolved && i.doneAt) || i.updatedAt || i.createdAt, href: hrefFor(b.slug, 'item', i) });
     }
     for (const p of b.plans) {
-      if (matches(p, words)) put(isResolvedStage(p.stage), { key: `${b.slug}:${p.id}`, board: b, id: p.id, when: p.updatedAt, href: hrefFor(b.slug, 'plan', p) });
-      for (const t of p.tasks || []) if (matches({ id: t.id, title: t.title }, words)) put(t.status === 'done', taskRow(b, p, t));
+      if (matches(p, words)) put(!isOpen(p), { key: `${b.slug}:${p.id}`, board: b, id: p.id, when: p.updatedAt, href: hrefFor(b.slug, 'plan', p) });
+      for (const t of p.tasks || []) if (matches({ id: t.id, title: t.title }, words)) put(!isOpen(p) || t.status === 'done', taskRow(b, p, t));
     }
     for (const d of b.designs) {
-      if (matches(d, words)) put(d.stage === 'done', { key: `${b.slug}:${d.id}`, board: b, id: d.id, when: d.updatedAt, href: hrefFor(b.slug, 'design', d) });
+      if (matches(d, words)) put(!isOpen(d), { key: `${b.slug}:${d.id}`, board: b, id: d.id, when: d.updatedAt, href: hrefFor(b.slug, 'design', d) });
     }
     // A project (a sprint) opens its own page on the board.
     for (const s of b.sprints) {
-      if (matches({ id: s.id, name: s.name }, words)) put(s.status !== 'active', { key: `${b.slug}:${s.id}`, board: b, id: s.id, title: s.name || s.id, when: s.completedAt || s.createdAt, href: `/${b.slug}/project/${encodeURIComponent(s.id)}` });
+      if (matches({ id: s.id, name: s.name }, words)) put(!isOpen(s), { key: `${b.slug}:${s.id}`, board: b, id: s.id, title: s.name || s.id, when: s.completedAt || s.createdAt, href: `/${b.slug}/project/${encodeURIComponent(s.id)}` });
     }
     // An archived record is on no board list: its row reads it from the board's archive, so it
     // keeps its status and chips, and the board's archive shows it, not the panel.
@@ -289,7 +270,7 @@ function searchRows(boards: Board[], archives: Map<string, Item[]> | null, q: st
 
 // ---------- The sections ----------
 
-type Ready = Loaded & { board: Board; needs: Needs };
+type Ready = Loaded & { board: Board };
 
 function buildSections(ready: Ready[]) {
   const now = Date.now();
@@ -304,49 +285,40 @@ function buildSections(ready: Ready[]) {
   const exploring: Row[] = [];
   const doneDay: Row[] = [];
   const doneWeek: Row[] = [];
-  for (const { board: b, needs: n } of ready) {
+  for (const { board: b } of ready) {
     const item = (id: string) => b.items.find((i) => i.id === id);
-    // The server leaves resolved items out of /needs; a record that is resolved here is skipped too.
-    const open = (id: string) => !isResolvedStage(item(id)?.stage);
-    // Needs you: what the board says waits on Terje, pm ask questions and urgent items, one row per
-    // record. Later, triage curates this list; today it is every one of them, newest first.
-    const asked = new Map<string, Question[]>();
-    for (const qn of n.questions) asked.set(qn.on, [...(asked.get(qn.on) ?? []), qn]);
-    const urgent = new Set(n.urgent.filter((u) => open(u.id)).map((u) => u.id));
-    for (const id of new Set([...asked.keys(), ...urgent])) {
-      const qs = (asked.get(id) ?? []).sort((x, y) => newest(x.createdAt, y.createdAt));
-      const i = item(id);
-      const chips = [...(qs.length ? [reason('Question', 'orange')] : []), ...(urgent.has(id) ? [reason('Urgent', 'danger')] : [])];
-      const title = qs.length ? withSecondary(i ? displayTitle(i) : (qs[0].onTitle ?? id), qs[0].text) : undefined;
-      needs.push({ key: `${b.slug}:${id}`, board: b, id, when: qs[0]?.createdAt ?? i?.createdAt, href: hrefFor(b.slug, 'item', i ?? { id }), title, chips, kind: 'item' });
+    // Needs you: the server's list, one row per record, newest first.
+    for (const n of needsYou(b)) {
+      const kind = b.plans.some((p) => p.id === n.opens) ? 'plan' : 'item';
+      needs.push({ key: `${b.slug}:${n.id}`, board: b, id: n.id, when: n.when, href: hrefFor(b.slug, kind, item(n.opens) ?? { id: n.opens }), ...needParts(n), kind: 'item' });
     }
-    // Projects: each active project with an open plan, then the open plans of no active project.
-    const openPlans = b.plans.filter((p) => !isResolvedStage(p.stage));
+    // Projects: each open project with an open plan, then the open plans of no open project.
+    const openPlans = b.plans.filter(isOpen);
     const bySprint = new Map<string, Plan[]>();
     for (const p of openPlans) {
       const s = p.sprintId ? b.sprints.find((x) => x.id === p.sprintId) : null;
-      const key = s?.status === 'active' ? s.id : '';
+      const key = s && isOpen(s) ? s.id : '';
       bySprint.set(key, [...(bySprint.get(key) ?? []), p]);
     }
     for (const [sid, ps] of bySprint) {
       // Under its project's header, a plan row needs no project chip.
       const rows = ps.map((p) => ({ ...planRow(b, p), without: sid ? ['project'] : undefined })).sort((x, y) => newest(x.when, y.when));
-      const prog = ps.map(taskProgress).reduce((a, x) => ({ done: a.done + x.done, total: a.total + x.total }), { done: 0, total: 0 });
-      projects.push({ key: `${b.slug}:${sid || 'none'}`, board: b, sprint: sid ? b.sprints.find((x) => x.id === sid)! : null, plans: rows, ...prog, when: rows[0]?.when });
+      const sprint = b.sprints.find((x) => x.id === sid) ?? null;
+      const progress = sprint?.progress ?? ps.map(taskProgress).reduce<Progress>((a, x) => ({ ...a, done: a.done + x.done, total: a.total + x.total }), { done: 0, total: 0, of: 'tasks' });
+      projects.push({ key: `${b.slug}:${sid || 'none'}`, board: b, sprint, plans: rows, progress, when: rows[0]?.when });
     }
     // In progress: live claims, and the tasks of open plans that are in progress.
     for (const i of b.items) {
-      if (!isResolvedStage(i.stage) && isClaimLive(i, b.config.claimTtlHours)) inProgress.push({ key: `${b.slug}:${i.id}`, board: b, id: i.id, when: i.assignedAt ?? undefined, href: hrefFor(b.slug, 'item', i), kind: 'item' });
+      if (isOpen(i) && isClaimLive(i, b.config.claimTtlHours)) inProgress.push({ key: `${b.slug}:${i.id}`, board: b, id: i.id, when: i.assignedAt ?? undefined, href: hrefFor(b.slug, 'item', i), kind: 'item' });
     }
     for (const p of openPlans) for (const t of p.tasks || []) if (t.status === 'in_progress') inProgress.push(taskRow(b, p, t));
-    for (const x of n.nextUp) {
-      if (!open(x.id)) continue;
+    for (const x of b.needs.nextUp) {
       const i = item(x.id);
       // Triage's reason is secondary text after the title, and in full on hover.
       nextUp.push({ key: `${b.slug}:${x.id}`, board: b, id: x.id, when: i?.createdAt, href: hrefFor(b.slug, 'item', i ?? x), title: x.reason ? withSecondary(i ? displayTitle(i) : x.title, x.reason) : undefined, kind: 'item' });
     }
     for (const i of b.items) {
-      if (isTicket(i, b.config) && !isResolvedStage(i.stage) && issueGroup(b, i) === 'exploring') exploring.push({ key: `${b.slug}:${i.id}`, board: b, id: i.id, when: i.createdAt, href: hrefFor(b.slug, 'item', i), kind: 'item' });
+      if (i.group === 'exploring') exploring.push({ key: `${b.slug}:${i.id}`, board: b, id: i.id, when: i.createdAt, href: hrefFor(b.slug, 'item', i), kind: 'item' });
     }
     // Done: items by doneAt, plans done (not closed) by their last change, as a plan keeps no date
     // for its close, and tasks by their newest progress note, as a task keeps none for its finish.
@@ -395,7 +367,7 @@ const SEARCH_ID = 'pm-director-search';
 export function DirectorView() {
   const { boards, error, loadMs } = useAllBoards();
   const [q, setQ] = useState('');
-  const ready = useMemo(() => (boards ?? []).filter((x): x is Ready => !!x.board && !!x.needs), [boards]);
+  const ready = useMemo(() => (boards ?? []).filter((x): x is Ready => !!x.board), [boards]);
   const archives = useArchives(
     useMemo(() => ready.map((x) => x.board), [ready]),
     q.trim().length > 0,
@@ -477,10 +449,10 @@ export function DirectorView() {
                         name={g.sprint ? g.sprint.name || g.sprint.id : 'No project'}
                         count={g.plans.length}
                         hideCount
-                        mark={<StatusDot shape="ring" progress={g.total ? g.done / g.total : 0} label={`${g.done} of ${g.total} tasks done`} className="pm-group-mark" />}
+                        mark={<StatusDot shape="ring" progress={g.progress.total ? g.progress.done / g.progress.total : 0} label={`${g.progress.done} of ${g.progress.total} ${g.progress.of} done`} className="pm-group-mark" />}
                         extra={
                           <>
-                            <span className={monoDim}>{`${g.done}/${g.total}`}</span>
+                            <span className={monoDim}>{`${g.progress.done}/${g.progress.total}`}</span>
                             {boardChip(boardName(g.board))}
                           </>
                         }
@@ -539,7 +511,8 @@ function BoardsSidebar({ boards }: { boards: Loaded[] | null }) {
         <span className="truncate text-heading">pm</span>
       </div>
       <nav className="pm-boards flex flex-col gap-px">
-        {boards?.map(({ summary, needs }) => {
+        {boards?.map(({ summary, board }) => {
+          const needs: Needs | undefined = board?.needs;
           const hint = needs ? `Backlog ${needs.backlog.count} of ${needs.backlog.cap}. ${needs.heap === 1 ? '1 capture waits' : `${needs.heap} captures wait`} for triage.` : null;
           return (
             <NavItem key={summary.slug} hint={hint}>

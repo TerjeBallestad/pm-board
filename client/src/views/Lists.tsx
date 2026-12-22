@@ -1,25 +1,24 @@
 import { useEffect, useState } from 'react';
 import { Card, ListRow, StatusDot, Tooltip } from '@terjeballestad/bob';
-import { api, type Design, type Item, type Plan } from '../api';
+import { api, type Design, type IssueGroup, type Item, type Plan } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import { Markdown } from '../components/Markdown';
 import { itemKind } from '../components/kinds';
 import { recordStatus, stageStatus, StatusMark } from '../components/status';
 import { TicketCard } from '../components/TicketCard';
-import { actorChip, BoardRecordRow, GroupHeader, PriorityIcon, reasonChip, rowTitle } from '../components/RowParts';
+import { actorChip, BoardRecordRow, GroupHeader, needParts, PriorityIcon, rowTitle } from '../components/RowParts';
 import { signpostHint } from '@shared/glossary.js';
 import {
   byId,
   collectActivity,
-  collectNeedsYou,
   decisionGroups,
   displayTitle,
-  isTicket,
-  issueGroup,
+  isOpen,
   ISSUE_GROUPS,
-  type IssueGroup,
   matchesSearch,
+  needsYou,
   nonFrontierTypes,
+  openIssues,
   taskProgress,
   ticketKind,
   unresolvedBlockers,
@@ -86,15 +85,15 @@ function columnCards(b: Board, stage: string): Card[] {
   const out: Card[] = [];
   const items = (pred: (i: Item) => boolean) => b.items.filter(pred).forEach((e) => out.push({ type: 'item', e }));
   if (stage === 'done') {
-    items((i) => i.stage === 'done' || i.stage === 'closed');
-    b.designs.filter((d) => d.stage === 'done').forEach((e) => out.push({ type: 'design', e }));
-    b.plans.filter((p) => p.stage === 'done').forEach((e) => out.push({ type: 'plan', e }));
+    items((i) => !isOpen(i));
+    b.designs.filter((d) => !isOpen(d)).forEach((e) => out.push({ type: 'design', e }));
+    b.plans.filter((p) => !isOpen(p)).forEach((e) => out.push({ type: 'plan', e }));
   } else if (stage === 'sdd') {
     items((i) => i.stage === 'sdd');
-    b.designs.filter((d) => d.stage !== 'done').forEach((e) => out.push({ type: 'design', e }));
+    b.designs.filter(isOpen).forEach((e) => out.push({ type: 'design', e }));
   } else if (stage === 'planned') {
     items((i) => i.stage === 'planned');
-    b.plans.filter((p) => p.stage !== 'done').forEach((e) => out.push({ type: 'plan', e }));
+    b.plans.filter(isOpen).forEach((e) => out.push({ type: 'plan', e }));
   } else {
     items((i) => i.stage === stage);
   }
@@ -202,15 +201,15 @@ const GROUP_MARK: Record<IssueGroup, React.ReactNode> = {
 
 export function InboxView() {
   const { board, search, kinds, open, openId } = useBoardCtx();
-  const items = board.items
-    .filter((i) => isTicket(i, board.config) && i.stage === 'inbox')
+  const items = openIssues(board)
+    .filter((i) => i.stage === 'inbox')
     .filter((i) => matchesSearch(i, search))
     .filter((i) => kinds.size === 0 || kinds.has(ticketKind(i) ?? ''))
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   if (!items.length) return <Empty>Inbox zero.</Empty>;
   // Terje, 4 Dec: DD-043's groups, as Linear's, newest first inside each. Empty groups go.
   const groups = new Map<IssueGroup, Item[]>(ISSUE_GROUPS.map((g) => [g, []]));
-  for (const t of items) groups.get(issueGroup(board, t))!.push(t);
+  for (const t of items) groups.get(t.group!)!.push(t);
   return (
     <div className={list} style={idWidth(items.map((t) => t.id))}>
       {ISSUE_GROUPS.map((g) => (
@@ -227,10 +226,10 @@ export function InboxView() {
 export function DocumentsView() {
   const { board, search, open, openId } = useBoardCtx();
   const designs = board.designs.filter((d) => matchesSearch(d, search)).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-  const row = (d: Design) => <RecordRow key={d.id} id={d.id} age={shortTime(d.updatedAt)} done={d.stage === 'done'} selected={openId === d.id} onClick={() => open(d.id)} />;
+  const row = (d: Design) => <RecordRow key={d.id} id={d.id} age={shortTime(d.updatedAt)} done={!isOpen(d)} selected={openId === d.id} onClick={() => open(d.id)} />;
   // DD-039: done items sit in their own group below the open ones.
-  const active = designs.filter((d) => d.stage !== 'done');
-  const done = designs.filter((d) => d.stage === 'done');
+  const active = designs.filter(isOpen);
+  const done = designs.filter((d) => !isOpen(d));
   return (
     <div className={list} style={idWidth(designs.map((d) => d.id))}>
       <Group name="Maps & designs" count={active.length} mark={groupMark('ring', 1 / 3)} empty={<div className={emptyInline}>{designs.length ? 'Nothing open.' : 'No design documents.'}</div>}>
@@ -248,9 +247,9 @@ export function PlansView() {
   const plans = board.plans.filter((p) => matchesSearch(p, search));
   if (!plans.length) return <Empty>No plans.</Empty>;
   const sorted = (xs: Plan[]) => [...xs].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-  const row = (p: Plan) => <RecordRow key={p.id} id={p.id} age={shortTime(p.updatedAt)} done={p.stage === 'done'} selected={openId === p.id} onClick={() => open(p.id)} />;
-  const active = plans.filter((p) => p.stage !== 'done');
-  const done = plans.filter((p) => p.stage === 'done');
+  const row = (p: Plan) => <RecordRow key={p.id} id={p.id} age={shortTime(p.updatedAt)} done={!isOpen(p)} selected={openId === p.id} onClick={() => open(p.id)} />;
+  const active = plans.filter(isOpen);
+  const done = plans.filter((p) => !isOpen(p));
   return (
     <div className={list} style={idWidth(plans.map((p) => p.id))}>
       <Group name="In flight" count={active.length} mark={groupMark('ring', 0.5)} empty={<div className={emptyInline}>Nothing executing.</div>}>
@@ -421,12 +420,8 @@ export function ActivityView() {
     return e ? rowTitle(e) : id;
   };
   const events = collectActivity(board);
-  // Newest first: a need sorts by its record's newest event, or else by when the record changed.
-  const touched = (id: string) => {
-    const e = entity(id);
-    return events.find((ev) => ev.refId === id)?.when || e?.updatedAt || e?.createdAt || '';
-  };
-  const needs = collectNeedsYou(board).sort((a, b) => touched(b.refId).localeCompare(touched(a.refId)));
+  // The same list as Home's Needs you, for this board.
+  const needs = needsYou(board);
   // One row per record, at its newest event (the events come newest first).
   const rows: { ev: (typeof events)[number]; more: number }[] = [];
   for (const ev of events) {
@@ -435,12 +430,12 @@ export function ActivityView() {
     else rows.push({ ev, more: 0 });
   }
   return (
-    <div className={list} style={idWidth([...needs.map((n) => n.refId), ...rows.map((r) => r.ev.refId)])}>
+    <div className={list} style={idWidth([...needs.map((n) => n.id), ...rows.map((r) => r.ev.refId)])}>
       {needs.length > 0 && (
         <Group name="Needs you" count={needs.length} mark={<StatusDot state="solid" color="var(--text-orange)" size={7} square />}>
           <div className="pm-needs flex flex-col">
             {needs.map((n) => (
-              <RecordRow key={n.refId} id={n.refId} chips={[reasonChip(n.label.replace(/ on$/, ''))]} age={shortTime(touched(n.refId))} selected={openId === n.refId} onClick={() => open(n.refId)} />
+              <RecordRow key={n.id} id={n.id} {...needParts(n)} age={shortTime(n.when)} selected={openId === n.opens} onClick={() => open(n.opens)} />
             ))}
           </div>
         </Group>
@@ -449,7 +444,7 @@ export function ActivityView() {
       <div className="pm-activity flex flex-col">
         {rows.map(({ ev, more }) => {
           // DD-041: one row per view is selected; a record open from Needs you is selected there.
-          const selected = openId === ev.refId && !needs.some((n) => n.refId === openId);
+          const selected = openId === ev.refId && !needs.some((n) => n.opens === openId);
           // Who did what is the actor chip; the tooltip keeps the event's text, which no chip shows.
           const hint = [activityText(ev), more ? `and ${plural(more, 'earlier event')}` : ''].filter(Boolean).join(' · ');
           // An event on a done record fades a little (Terje, 1 Dec): 72%, as the older decisions,

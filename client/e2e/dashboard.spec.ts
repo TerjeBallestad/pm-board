@@ -1,19 +1,9 @@
 import { expectTooltip, MOD } from './tooltips';
 import { expect, test, type Page } from '@playwright/test';
-import pg from 'pg';
+import { sql } from './db';
 
 // The fixture board is e2e/fixture.json, imported fresh by e2e/stack.mjs.
 const B = '/e2e';
-
-async function sql(text: string, values: unknown[] = []) {
-  const db = new pg.Client({ connectionString: process.env.E2E_PG });
-  await db.connect();
-  try {
-    return await db.query(text, values);
-  } finally {
-    await db.end();
-  }
-}
 
 const card = (page: Page, id: string) => page.locator('.pm-column').locator(`text=${id}`).first();
 
@@ -49,7 +39,8 @@ test('the sidebar counts match the board', async ({ page }) => {
   await expect(nav.getByText('Decisions').locator('..')).toContainText('1');
   await expect(nav.getByText('Glossary').locator('..')).toContainText('1');
   await expect(page.locator('.pm-projects')).toContainText('Widget project');
-  await expect(page.locator('.pm-projects')).toContainText('1/4');
+  // DD-044 point 8: the project's plan has one of its two tasks done; its four tickets do not count.
+  await expect(page.locator('.pm-projects')).toContainText('1/2');
 });
 
 test('the project map splits its tickets into frontier, blocked and resolved', async ({ page }) => {

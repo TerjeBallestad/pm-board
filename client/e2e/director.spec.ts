@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import pg from 'pg';
+import { ask as askOn, sql } from './db';
 
 // The director view (DD-043, TASK-045): pm's home, across every board. It reads both fixture
 // boards: e2e/fixture.json (E2E Board) and e2e/fixture-director.json (Second Board).
@@ -13,25 +13,10 @@ import pg from 'pg';
 test.use({ timezoneId: 'Europe/Oslo' });
 const NOW = new Date('2026-11-05T12:00:00.000Z');
 
-async function sql(text: string, values: unknown[] = []) {
-  const db = new pg.Client({ connectionString: process.env.E2E_PG });
-  await db.connect();
-  try {
-    return await db.query(text, values);
-  } finally {
-    await db.end();
-  }
-}
-
 // The importer takes no questions, so the spec asks two (as `pm ask` would): one on the exploring
 // SB-104, and one on the urgent SB-101.
 const board = "(SELECT id FROM boards WHERE slug = 'e2e-two')";
-const ask = (key: string, on: string, text: string, at: string) =>
-  sql(
-    `INSERT INTO questions (id, board_id, key, record_id, text, author, created_at)
-     SELECT gen_random_uuid(), ${board}, $1, r.id, $2, 'claude', $3 FROM records r WHERE r.key = $4 AND r.board_id = ${board}`,
-    [key, text, at, on],
-  );
+const ask = (key: string, on: string, text: string, at: string) => askOn('e2e-two', key, on, text, at);
 test.beforeAll(async () => {
   await ask('Q-901', 'SB-104', 'Which glue holds best?', '2026-11-05T10:00:00Z');
   await ask('Q-902', 'SB-101', 'Roll back or patch?', '2026-11-05T09:00:00Z');
@@ -189,7 +174,7 @@ test.describe('three days later', () => {
 
 test('a board or an archive that does not load says so', async ({ page }) => {
   await page.route('**/api/boards/e2e/needs', (route) => route.fulfill({ status: 500, body: 'down' }));
-  await page.route('**/api/boards/e2e-two/items/archived', (route) => route.abort());
+  await page.route('**/api/boards/e2e-two/items/archived?derived=true', (route) => route.abort());
   await home(page);
   await expect(page.locator('.pm-summary')).toContainText('1 board could not load.');
   await expect(page.locator('.pm-content')).toContainText('Could not load E2E Board');

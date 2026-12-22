@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { withQuestion } from './db';
 
 // TASK-042 (DD-043): glanceable list rows, as Linear's. A row shows its priority mark, its id, its
 // status shape and its title, then a chip for each piece of data it has (label, tasks, blocker,
@@ -22,6 +23,10 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 //   (aria-label line), `in` for the kind colour (dot line), any [..] as a label ("[ ]" line).
 
 const B = '/e2e';
+
+// SB-002 has a question, so the Activity view has a Needs you section.
+test.beforeEach(({ page }) => withQuestion(page));
+
 const groups = (page: Page) => page.locator('.pm-content .pm-group');
 const groupRows = (page: Page, name: string) => page.locator('.pm-group-section', { has: page.locator(`.pm-group[data-group="${name}"]`) }).locator('.list-row');
 const ids = (rows: Locator) => rows.locator('.pm-row-key').allTextContents();
@@ -40,11 +45,15 @@ async function chipKinds(row: Locator) {
   return row.locator('.pm-row-chip').evaluateAll((els) => els.map((e) => e.getAttribute('data-chip')));
 }
 
-/** Serves the fixture's items with these changes, and these items added. */
+/**
+ * Serves the fixture's items with these changes, and these items added. These tests are about how a
+ * row draws, so they give the facts the server derives (`open`, `group`, `plan`) with the change;
+ * facts.spec.ts checks the server's own on real records. An added item is an open one in the backlog.
+ */
 async function withItems(page: Page, change: Record<string, object>, add: object[] = []) {
-  await page.route('**/api/boards/e2e/items', async (route) => {
+  await page.route('**/api/boards/e2e/items?derived=true', async (route) => {
     const items = await (await route.fetch()).json();
-    await route.fulfill({ json: [...items.map((i: { id: string }) => ({ ...i, ...(change[i.id] ?? {}) })), ...add] });
+    await route.fulfill({ json: [...items.map((i: { id: string }) => ({ ...i, ...(change[i.id] ?? {}) })), ...add.map((i) => ({ open: true, group: 'backlog', ...i }))] });
   });
 }
 
@@ -124,7 +133,8 @@ test('Activity: who did what is a chip; needs you shows why, the record chips an
   await page.goto(`${B}/activity`);
   const need = page.locator('.pm-needs .list-row', { hasText: 'SB-002' });
   expect(await chipKinds(need)).toEqual(['reason', 'label', 'project']);
-  await expect(chip(need, 'reason')).toHaveText('Grill session');
+  await expect(chip(need, 'reason')).toHaveText('Question');
+  await expect(need.locator('.pm-row-reason')).toHaveText('Round or square?');
   await expect(chip(need, 'label')).toHaveText('Grill');
   await expect(need.locator('.list-row-age')).toHaveText(/\S/);
   const sb1 = page.locator('.pm-activity .list-row', { hasText: 'SB-001' });
@@ -142,7 +152,7 @@ test('Activity: who did what is a chip; needs you shows why, the record chips an
 test('Activity dates a resolved ticket by when it was done, not by a later patch', async ({ page }) => {
   // SB-004 was done in October and patched today; SB-063 was done in November.
   await withItems(page, { 'SB-004': { doneAt: '2026-10-05T12:00:00.000Z', updatedAt: '2099-01-01T00:00:00.000Z' } }, [
-    { id: 'SB-063', type: 'issue', stage: 'done', title: 'Done in November', blockedBy: [], createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-20T00:00:00.000Z', doneAt: '2026-11-20T00:00:00.000Z' },
+    { id: 'SB-063', type: 'issue', stage: 'done', open: false, group: undefined, title: 'Done in November', blockedBy: [], createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-20T00:00:00.000Z', doneAt: '2026-11-20T00:00:00.000Z' },
   ]);
   await page.goto(`${B}/activity`);
   const resolved = page.locator('.pm-activity .list-row', { has: page.locator('.pm-row-chip[data-chip="actor"]', { hasText: 'Resolved' }) });
@@ -162,7 +172,7 @@ test('the project map cards and the kanban show the priority mark', async ({ pag
 
 test('on a narrow list the project chips go first, then labels; rows stay 44px on one line', async ({ page }) => {
   const long = 'A very long project name that goes on and on past any chip';
-  await page.route('**/api/boards/e2e/sprints', async (route) => {
+  await page.route('**/api/boards/e2e/sprints?derived=true', async (route) => {
     const sprints = await (await route.fetch()).json();
     await route.fulfill({ json: sprints.map((s: object) => ({ ...s, name: long })) });
   });
@@ -186,18 +196,13 @@ test('on a narrow list the project chips go first, then labels; rows stay 44px o
 });
 
 test("the inbox groups by DD-043's states, as Linear does: a band with a count, empty groups gone, newest first", async ({ page }) => {
-  // Urgent: SB-001 at critical. Active: SB-003, named by PLAN-001's open task. Exploring: SB-051's
-  // [probe] prefix. Backlog: SB-050 and SB-052, with SB-052 the newer.
-  const item = (id: string, title: string, createdAt: string) => ({ id, type: 'issue', stage: 'inbox', title, blockedBy: [], createdAt, updatedAt: createdAt });
-  await withItems(page, { 'SB-001': { priority: 'critical' } }, [
+  // The groups are the server's (Item.group). SB-052 is newer than SB-050.
+  const item = (id: string, title: string, createdAt: string, extra: object = {}) => ({ id, type: 'issue', stage: 'inbox', title, blockedBy: [], createdAt, updatedAt: createdAt, ...extra });
+  await withItems(page, { 'SB-001': { priority: 'critical', group: 'urgent' }, 'SB-003': { group: 'active', plan: 'PLAN-001' } }, [
     item('SB-050', 'An older bare issue', '2026-01-01T00:00:00.000Z'),
-    item('SB-051', '[probe] Does it feel right', '2026-01-02T00:00:00.000Z'),
+    item('SB-051', '[probe] Does it feel right', '2026-01-02T00:00:00.000Z', { exploring: true, group: 'exploring' }),
     item('SB-052', 'A newer bare issue', '2026-02-01T00:00:00.000Z'),
   ]);
-  await page.route('**/api/boards/e2e/plans', async (route) => {
-    const plans = await (await route.fetch()).json();
-    await route.fulfill({ json: plans.map((p: { tasks: { status: string; title: string }[] }) => ({ ...p, tasks: p.tasks.map((t) => (t.status === 'done' ? t : { ...t, title: `${t.title}, for SB-003` })) })) });
-  });
   await page.goto(`${B}/inbox`);
   await expect(groups(page)).toHaveText(['Urgent1', 'Active1', 'Exploring1', 'Backlog2']);
   expect(await ids(groupRows(page, 'Urgent'))).toEqual(['SB-001']);
@@ -229,48 +234,23 @@ test("the inbox groups by DD-043's states, as Linear does: a band with a count, 
   await expect(groupRows(page, 'Backlog')).toHaveCount(2);
 });
 
-test('after the DD-043 migration, labels and the exploring flag do what the title prefixes did', async ({ page }) => {
-  // SB-060: a grill label, no prefix. SB-061 (newer): the exploring flag only. SB-062: a research label.
-  const item = (id: string, title: string, extra: object) => ({ id, type: 'issue', stage: 'inbox', title, blockedBy: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', ...extra });
-  await withItems(page, {}, [
-    item('SB-060', 'Should a frozen week show its chip', { labels: ['grill'] }),
-    item('SB-061', 'How the door feels', { exploring: true, createdAt: '2026-01-02T00:00:00.000Z' }),
-    item('SB-062', 'Measure the sync cost', { labels: ['research', 'perf'] }),
-  ]);
-  await page.goto(`${B}/inbox`);
-  await expect(groups(page)).toHaveText(['Exploring2', 'Backlog3']);
-  expect(await ids(groupRows(page, 'Exploring'))).toEqual(['SB-061', 'SB-060']);
-  await expect(chip(rowOf(page, 'SB-060'), 'label')).toHaveText('Grill');
-  await expect(chip(rowOf(page, 'SB-062'), 'label')).toHaveText('Research');
-  await expect(chip(rowOf(page, 'SB-061'), 'label')).toHaveCount(0);
-});
-
 test('with the plain fixture the inbox shows only its groups that have rows', async ({ page }) => {
-  // SB-001 and SB-003: no critical priority, no open task names them, no grill or probe prefix.
+  // SB-001 and SB-003: not urgent, no open task names them, not marked exploring.
   await page.goto(`${B}/inbox`);
   await expect(groups(page)).toHaveText(['Backlog2']);
   expect(await ids(groupRows(page, 'Backlog'))).toEqual(['SB-003', 'SB-001']);
 });
 
-test('edge data: whole keys link plans, done blockers do not block, a stray priority keeps its name', async ({ page }) => {
-  // SB-12 and SB-123: an open task names SB-123 only. A key inside a longer key is not a link.
+test('edge data: done blockers do not block, a stray priority keeps its name', async ({ page }) => {
   // SB-003 waits on SB-002 (done) and SB-050 and SB-051 (open): the chip names the first open one, +1.
   const item = (id: string, title: string, extra: object = {}) => ({ id, type: 'issue', stage: 'inbox', title, blockedBy: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', ...extra });
-  await withItems(page, { 'SB-002': { stage: 'done' }, 'SB-003': { blockedBy: ['SB-002', 'SB-050', 'SB-051'] }, 'SB-001': { priority: 'polish', title: '[constructor] Odd prefix' } }, [
+  await withItems(page, { 'SB-002': { stage: 'done', open: false, group: undefined }, 'SB-003': { blockedBy: ['SB-002', 'SB-050', 'SB-051'] }, 'SB-001': { priority: 'polish', title: '[constructor] Odd prefix' } }, [
     item('SB-12', 'Short key'),
     item('SB-123', 'Long key'),
     item('SB-050', '[ ] Not a label'),
     item('SB-051', '[bug]'),
   ]);
-  await page.route('**/api/boards/e2e/plans', async (route) => {
-    const plans = await (await route.fetch()).json();
-    await route.fulfill({ json: plans.map((p: { tasks: { status: string; title: string }[] }) => ({ ...p, tasks: p.tasks.map((t) => (t.status === 'done' ? t : { ...t, title: `${t.title}, for SB-123` })) })) });
-  });
   await page.goto(`${B}/inbox`);
-  await expect(groups(page)).toHaveText(['Active1', 'Backlog5']);
-  expect(await ids(groupRows(page, 'Active'))).toEqual(['SB-123']);
-  expect(await ids(groupRows(page, 'Backlog'))).toContain('SB-12');
-  await expect(chip(rowOf(page, 'SB-12'), 'plan')).toHaveCount(0);
   // Done blockers drop out; the open ones show as the first and a count.
   await expect(chip(rowOf(page, 'SB-003'), 'blocked')).toHaveText('SB-050 +1');
   // A stray priority word draws as no priority, and names itself to a screen reader.
@@ -299,7 +279,7 @@ test('edge data: whole keys link plans, done blockers do not block, a stray prio
 });
 
 test('a plan with no task done draws an empty ring, not a dot', async ({ page }) => {
-  await page.route('**/api/boards/e2e/plans', async (route) => {
+  await page.route('**/api/boards/e2e/plans?derived=true', async (route) => {
     const plans = await (await route.fetch()).json();
     await route.fulfill({ json: plans.map((p: { tasks: object[] }) => ({ ...p, tasks: p.tasks.map((t) => ({ ...t, status: 'pending' })) })) });
   });

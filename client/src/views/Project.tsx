@@ -8,8 +8,9 @@ import {
   computeProjects,
   displayTitle,
   isHitl,
+  isOpen,
   matchesSearch,
-  projectProgress,
+  progressWords,
   splitByFrontier,
   taskProgress,
   ticketKind,
@@ -37,7 +38,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
   const [expanded, setExpanded] = useState(false);
   const p = computeProjects(board).find((x) => x.id === id);
   if (!p) return <div className={empty}>Project not found — it may have been archived.</div>;
-  const { resolved: done, total } = projectProgress(p);
+  const { done, total } = p.sprint.progress;
 
   const strip = (
     <div className="pm-strip mb-3.5 flex items-center gap-5 border-b border-subtle px-1 pb-3.5">
@@ -47,7 +48,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
       <div className="flex shrink-0 items-center gap-2.5">
         <ProgressBar value={done} max={Math.max(total, 1)} width={120} />
         <span className={monoDim}>
-          {done}/{total} resolved
+          {progressWords(p.sprint.progress)}
         </span>
       </div>
     </div>
@@ -64,8 +65,8 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
   const tickets = p.tickets.filter((t) => matchesSearch(t, search)).filter((t) => kinds.size === 0 || kinds.has(ticketKind(t) ?? ''));
   const { frontier, blocked, resolved } = splitByFrontier(tickets, board.items);
   const hitl = frontier.filter((t) => isHitl(ticketKind(t)));
-  const byDone = <T extends { stage?: string; updatedAt?: string }>(a: T, b: T) =>
-    Number(a.stage === 'done') - Number(b.stage === 'done') || (b.updatedAt || '').localeCompare(a.updatedAt || '');
+  const byDone = <T extends { open: boolean; updatedAt?: string }>(a: T, b: T) =>
+    Number(isOpen(b)) - Number(isOpen(a)) || (b.updatedAt || '').localeCompare(a.updatedAt || '');
   const designs = board.designs.filter((d) => d.sprintId === p.id).sort(byDone);
   const plans = board.plans.filter((pl) => pl.sprintId === p.id).sort(byDone);
   const cap = <T,>(xs: T[]) => (expanded ? xs : xs.slice(0, STRIP_CAP));
@@ -77,7 +78,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
     ) : null;
   const index = byId(board.items);
   // DD-041: the open record's button in the strips takes Bob's selected card tint, as a TicketCard does.
-  const isOpen = (key: string) => openId === key;
+  const isShown = (key: string) => openId === key;
 
   return (
     <>
@@ -86,7 +87,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
         <div className={execStrip}>
           <span className={execLabel}>Documents</span>
           {cap(designs).map((d) => (
-            <button key={d.id} aria-current={isOpen(d.id) || undefined} className={cx(exec, d.stage === 'done' && doneItem, isOpen(d.id) && 'card-selected')} onClick={() => open(d.id)}>
+            <button key={d.id} aria-current={isShown(d.id) || undefined} className={cx(exec, !isOpen(d) && doneItem, isShown(d.id) && 'card-selected')} onClick={() => open(d.id)}>
               <span className={execId}>{d.id}</span>
               <span className={execTitle}>{displayTitle(d)}</span>
             </button>
@@ -100,7 +101,7 @@ export function ProjectView({ id, mode }: { id: string; mode: 'map' | 'board' })
           {cap(plans).map((pl) => {
             const prog = taskProgress(pl);
             return (
-              <button key={pl.id} aria-current={isOpen(pl.id) || undefined} className={cx(exec, pl.stage === 'done' && doneItem, isOpen(pl.id) && 'card-selected')} onClick={() => open(pl.id)}>
+              <button key={pl.id} aria-current={isShown(pl.id) || undefined} className={cx(exec, !isOpen(pl) && doneItem, isShown(pl.id) && 'card-selected')} onClick={() => open(pl.id)}>
                 <span className={execId}>{pl.id}</span>
                 <span className={execTitle}>{displayTitle(pl)}</span>
                 <ProgressBar value={prog.done} max={Math.max(prog.total, 1)} width={40} height={3} color="var(--bg-green)" />
