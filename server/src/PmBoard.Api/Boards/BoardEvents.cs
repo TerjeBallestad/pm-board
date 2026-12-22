@@ -19,10 +19,15 @@ public sealed class BoardEvents(NpgsqlDataSource dataSource, ILogger<BoardEvents
 {
     private readonly ConcurrentDictionary<Guid, Channel<BoardEvent>> _watchers = new();
 
-    /// <summary>A watcher's queue. Bounded: a browser that stops reading loses old events, never the server's memory.</summary>
+    private const int QueueSize = 256;
+
+    /// <summary>
+    /// A watcher's queue. Bounded, so a browser that stops reading never fills the server's memory: when
+    /// the queue is full, it is emptied and holds one "resync", so the browser loads again and misses nothing.
+    /// </summary>
     public (Guid Id, ChannelReader<BoardEvent> Reader) Watch()
     {
-        var ch = Channel.CreateBounded<BoardEvent>(new BoundedChannelOptions(256) { FullMode = BoundedChannelFullMode.DropOldest });
+        var ch = Channel.CreateUnbounded<BoardEvent>();
         var id = Guid.NewGuid();
         _watchers[id] = ch;
         return (id, ch.Reader);
@@ -38,8 +43,18 @@ public sealed class BoardEvents(NpgsqlDataSource dataSource, ILogger<BoardEvents
 
     private void Publish(BoardEvent e)
     {
-        foreach (var ch in _watchers.Values) ch.Writer.TryWrite(e);
+        foreach (var ch in _watchers.Values)
+        {
+            if (ch.Reader.Count >= QueueSize)
+            {
+                while (ch.Reader.TryRead(out _)) { }
+                ch.Writer.TryWrite(Resync);
+            }
+            else ch.Writer.TryWrite(e);
+        }
     }
+
+    private static readonly BoardEvent Resync = new(Guid.Empty, "board", "", "resync");
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -69,7 +84,7 @@ public sealed class BoardEvents(NpgsqlDataSource dataSource, ILogger<BoardEvents
                 if (!first)
                 {
                     // Changes may have happened while the connection was down.
-                    Publish(new BoardEvent(Guid.Empty, "board", "", "resync"));
+                    Publish(Resync);
                 }
                 first = false;
                 while (!stop.IsCancellationRequested)
@@ -98,9 +113,12 @@ public static class EventRoutes
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>
-    /// GET /api/boards/{slug}/events: a server-sent event stream with 0.x's payload,
-    /// data: {"entity":"item","id":"SB-042","action":"update"}. A "resync" event asks the client to load
-    /// the whole board again. A comment line every 30 s keeps proxies from closing the stream.
+    /// Two server-sent event streams with 0.x's payload, data: {"entity":"item","id":"SB-042","action":"update"}.
+    /// GET /api/boards/{slug}/events is one board's. GET /api/events is every board's, and each event also
+    /// has "board", the slug: a browser gives one server about six connections over HTTP/1.1, so the
+    /// dashboard, which shows every board, opens this one and not one stream for each board.
+    /// A "resync" event asks the client to load again. A comment line every 30 s keeps proxies from
+    /// closing the stream.
     /// </summary>
     public static void MapEventRoutes(this WebApplication app)
     {
@@ -114,41 +132,60 @@ public static class EventRoutes
                     http.Response.StatusCode = 404;
                     return;
                 }
-                var ct = http.RequestAborted;
-                http.Response.Headers.ContentType = "text/event-stream";
-                http.Response.Headers.CacheControl = "no-cache";
-                http.Response.Headers["X-Accel-Buffering"] = "no";
-                var (id, reader) = events.Watch();
-                try
-                {
-                    await http.Response.WriteAsync(": connected\n\n", ct);
-                    await http.Response.Body.FlushAsync(ct);
-                    while (!ct.IsCancellationRequested)
-                    {
-                        using var tick = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                        tick.CancelAfter(TimeSpan.FromSeconds(30));
-                        string line;
-                        try
-                        {
-                            var e = await reader.ReadAsync(tick.Token);
-                            if (e.Board != board && e.Action != "resync") continue;
-                            line = "data: " + JsonSerializer.Serialize(new { entity = e.Entity, id = e.Id, action = e.Action }, Json) + "\n\n";
-                        }
-                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-                        {
-                            line = ": keepalive\n\n";
-                        }
-                        await http.Response.WriteAsync(line, ct);
-                        await http.Response.Body.FlushAsync(ct);
-                    }
-                }
-                catch (OperationCanceledException) { }
-                catch (ChannelClosedException) { }
-                finally
-                {
-                    events.Unwatch(id);
-                }
+                await Stream(http, events, e =>
+                    Task.FromResult<object?>(e.Board == board || e.Action == "resync" ? new { entity = e.Entity, id = e.Id, action = e.Action } : null));
             }
         );
+        app.MapGet(
+            "/api/events",
+            (HttpContext http, BoardDb db, BoardEvents events) =>
+                Stream(http, events, async e =>
+                {
+                    if (e.Action == "resync") return new { entity = e.Entity, id = e.Id, action = e.Action };
+                    // Read for each event, not kept: a rename gives a board a new slug and sends no event.
+                    var slug = await db.Boards.AsNoTracking().Where(p => p.Id == e.Board).Select(p => p.Slug).SingleOrDefaultAsync(http.RequestAborted);
+                    return slug is null ? null : new { board = slug, entity = e.Entity, id = e.Id, action = e.Action };
+                })
+        );
+    }
+
+    /// <summary>Sends each event as <paramref name="payload"/> shapes it, and passes over the ones it answers null for.</summary>
+    private static async Task Stream(HttpContext http, BoardEvents events, Func<BoardEvent, Task<object?>> payload)
+    {
+        var ct = http.RequestAborted;
+        http.Response.Headers.ContentType = "text/event-stream";
+        http.Response.Headers.CacheControl = "no-cache";
+        http.Response.Headers["X-Accel-Buffering"] = "no";
+        var (id, reader) = events.Watch();
+        try
+        {
+            await http.Response.WriteAsync(": connected\n\n", ct);
+            await http.Response.Body.FlushAsync(ct);
+            while (!ct.IsCancellationRequested)
+            {
+                using var tick = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                tick.CancelAfter(TimeSpan.FromSeconds(30));
+                BoardEvent? e = null;
+                try
+                {
+                    e = await reader.ReadAsync(tick.Token);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+                var line = ": keepalive\n\n";
+                if (e is not null)
+                {
+                    if (await payload(e) is not { } shown) continue;
+                    line = "data: " + JsonSerializer.Serialize(shown, Json) + "\n\n";
+                }
+                await http.Response.WriteAsync(line, ct);
+                await http.Response.Body.FlushAsync(ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (ChannelClosedException) { }
+        finally
+        {
+            events.Unwatch(id);
+        }
     }
 }

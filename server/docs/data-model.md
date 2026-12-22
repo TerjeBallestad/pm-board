@@ -226,6 +226,22 @@ the facts; triage holds the rules (cli/triage/TRIAGE.md).
   exploring issue in no plan has the state and not the group. A change to one record can change
   another's facts, and the event names only the record that changed, so the dashboard reads every
   derived field of the board again after each event (`&fields=id,open,...`).
+- **Work stands in one column** (`WorkColumn` in `Boards/States.cs`, derived reads only). An issue has
+  `column`, and a plan has `work`: `{TASK-001: {column, blockers}}` for its tasks. The first rule that
+  holds wins: `done`; `progress` (a live claim, or its task is in progress); `blocked` (it waits for an
+  open item, or for an open task of an open plan); `ready` when triage picked it for next up;
+  `exploring`; `ready` for a plan task and for an issue in an open plan; `inbox`. A closed issue has no
+  column, and neither has a task that an ended plan left undone. The dashboard's lists, boards and
+  overviews all read it, so they give the same count for each state. `task` is the open plan task that
+  carries the issue: its `taskId`, or the first open task whose title names it. An issue takes that
+  task's status and blockers. A task that names the issue only in its description puts it in the plan
+  (`plan`) and says no more about it. `blockers` holds the keys it still waits for. `claimed` is true
+  while a claim holds, and `claimUntil` says when it lapses: no event says so, so the dashboard reads
+  the facts again at that time.
+- **`GET /api/events` is one event stream for every board**, each event with its board's slug. The
+  dashboard shows every board, and a browser gives a server about six connections over HTTP/1.1, so a
+  stream for each board could use them all. A watcher that falls 256 events behind gets one `resync` in
+  their place and loads again.
 - **A project has one progress number (DD-044, point 8):** `progress: {done, total, of}` on a
   derived read of `sprints`. It is done over total of the tasks in the project's plans (`of: tasks`).
   An open plan's tasks count in full. A plan that ended (done or closed) counts its done tasks only:

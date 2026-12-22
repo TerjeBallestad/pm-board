@@ -471,6 +471,64 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
     }
 
     [Fact]
+    public async Task An_issue_and_a_task_stand_in_one_column_and_the_first_rule_that_holds_wins()
+    {
+        var now = Ago(TimeSpan.FromHours(1));
+        const string pick = """ "nextUp": { "reason": "r" } """;
+        var slug = await Board(
+            $$"""
+            ,
+            { "id": "SB-010", "type": "issue", "title": "Closed", "stage": "closed", "assignee": "a", "assignedAt": "{{now}}" },
+            { "id": "SB-011", "type": "issue", "title": "Claimed, blocked, picked", "stage": "inbox", "assignee": "a", "assignedAt": "{{now}}", "blockedBy": ["SB-001"], {{pick}} },
+            { "id": "SB-012", "type": "issue", "title": "A claim that lapsed", "stage": "inbox", "assignee": "a", "assignedAt": "{{Ago(TimeSpan.FromHours(5))}}" },
+            { "id": "SB-013", "type": "issue", "title": "Blocked, picked, exploring", "stage": "inbox", "exploring": true, "blockedBy": ["SB-001"], {{pick}} },
+            { "id": "SB-014", "type": "issue", "title": "Waits for resolved and unknown", "stage": "inbox", "blockedBy": ["SB-004", "SB-010", "SB-005", "SB-999", "TASK-002", "TASK-003"] },
+            { "id": "SB-015", "type": "issue", "title": "Picked and exploring", "stage": "inbox", "exploring": true, {{pick}} },
+            { "id": "SB-016", "type": "issue", "title": "Exploring, in a plan", "stage": "inbox", "exploring": true, "taskId": "TASK-001" },
+            { "id": "SB-017", "type": "issue", "title": "Its task runs", "stage": "inbox", "taskId": "TASK-012" },
+            { "id": "SB-018", "type": "issue", "title": "Its task's title names it, and waits", "stage": "inbox" },
+            { "id": "SB-019", "type": "issue", "title": "A running task only refers to it", "stage": "inbox" },
+            { "id": "SB-020", "type": "issue", "title": "Urgent", "stage": "inbox", "priority": "urgent" }
+            """
+        );
+        await Post($"/api/boards/{slug}/plans", new { title = "Runs", tasks = new object[] { new { title = "One" } } });
+        var tasks = new object[]
+        {
+            new { title = "Runs, blocked", description = "As in SB-019." }, new { title = "Fix SB-018", blockedBy = new[] { "Task 1" } }, new { title = "Free" },
+        };
+        await Post($"/api/boards/{slug}/plans", new { title = "Work", tasks });
+        var plan = (await Get($"/api/boards/{slug}/plans/PLAN-004")).Body!["tasks"]!.AsArray().Select(t => (string)t!["id"]!).ToList();
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-004/tasks/{plan[0]}", new { status = "in_progress" });
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-017", new { taskId = plan[0] });
+
+        var items = (await Get($"/api/boards/{slug}/items?derived=true")).Body!.AsArray();
+        JsonObject Item(string key) => items.Single(x => (string)x!["id"]! == key)!.AsObject();
+        Assert.Equal(
+            "DD-001: , SB-001: inbox, SB-002: ready, SB-003: inbox, SB-004: done, SB-010: , SB-011: progress, SB-012: inbox, SB-013: blocked, SB-014: inbox, "
+                + "SB-015: ready, SB-016: exploring, SB-017: progress, SB-018: blocked, SB-019: ready, SB-020: inbox",
+            string.Join(", ", items.Select(x => $"{x!["id"]}: {x["column"]}"))
+        );
+        // What the column rests on.
+        Assert.Equal(["SB-001"], Item("SB-013")["blockers"]!.AsArray().Select(x => (string)x!));
+        Assert.Equal((plan[1], plan[0]), ((string)Item("SB-018")["task"]!, (string)Item("SB-018")["blockers"]!.AsArray().Single()!));
+        Assert.False(Item("SB-014").ContainsKey("blockers") || Item("SB-019").ContainsKey("task"));
+        Assert.True((bool)Item("SB-011")["claimed"]!);
+        Assert.Equal(DateTimeOffset.Parse(now).AddHours(4), DateTimeOffset.Parse((string)Item("SB-011")["claimUntil"]!));
+        Assert.False(Item("SB-012").ContainsKey("claimed") || Item("SB-010").ContainsKey("claimed"));
+
+        // The tasks. A done plan's undone task was dropped: TASK-003 has no column.
+        var work = (await Get($"/api/boards/{slug}/plans?derived=true&fields=id,work")).Body!.AsArray().ToDictionary(p => (string)p!["id"]!, p => p!["work"]!);
+        string Columns(string p) => string.Join(" ", work[p].AsObject().Select(t => (string)t.Value!["column"]!));
+        Assert.Equal(("ready done", "", "progress blocked ready"), (Columns("PLAN-001"), Columns("PLAN-002"), Columns("PLAN-004")));
+        Assert.Equal(plan[0], (string)work["PLAN-004"][plan[1]]!["blockers"]!.AsArray().Single()!);
+
+        // A plain read has none of it.
+        var plain = (await Get($"/api/boards/{slug}/items/SB-011")).Body!.AsObject();
+        Assert.All(new[] { "column", "blockers", "task", "claimed", "claimUntil" }, k => Assert.False(plain.ContainsKey(k)));
+        Assert.False((await Get($"/api/boards/{slug}/plans/PLAN-004")).Body!.AsObject().ContainsKey("work"));
+    }
+
+    [Fact]
     public async Task Plans_designs_and_projects_say_if_they_are_open_only_when_asked()
     {
         var slug = await Board();

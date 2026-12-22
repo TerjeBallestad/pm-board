@@ -33,6 +33,31 @@ public static class IssueGroup
     public const string Backlog = "backlog";
 }
 
+/// <summary>
+/// The one column a piece of work stands in, an issue or a plan task (DD-044: the kanban stays). The
+/// first that holds wins, in this order:
+/// <list type="number">
+/// <item>done: it is done. Closed is on no column: it was given up, not finished.</item>
+/// <item>progress: a live claim, or its task is in progress. Work that runs is running, also when
+/// nobody cleared a blocker.</item>
+/// <item>blocked: it waits for an open item, or for an open task of an open plan.</item>
+/// <item>ready: triage picked it for next up. The pick wins over exploring.</item>
+/// <item>exploring: it needs a session with Terje before anyone can build it.</item>
+/// <item>ready: a plan task, or an issue that an open plan carries.</item>
+/// <item>inbox: an open issue that triage has not picked. A task is never here.</item>
+/// </list>
+/// The dashboard's lists, boards and overviews all read this, so they give the same counts.
+/// </summary>
+public static class WorkColumn
+{
+    public const string Inbox = "inbox";
+    public const string Exploring = "exploring";
+    public const string Blocked = "blocked";
+    public const string Ready = "ready";
+    public const string Progress = "progress";
+    public const string Done = "done";
+}
+
 /// <summary>A project's one progress number (DD-044, point 8). <c>Of</c> says what it counts: tasks or issues.</summary>
 public sealed record ProjectProgress(int Done, int Total, string Of);
 
@@ -55,10 +80,15 @@ public sealed partial class BoardFacts
     public const int ExploringExpiryDays = 60;
 
     private readonly Dictionary<string, string> _openTasks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Record> _tasks = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _named = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Record> _titled = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _openItems = new(StringComparer.Ordinal);
     private readonly HashSet<string> _openPlans = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, List<string>> _questions = [];
     private Dictionary<string, ProjectProgress> _progress = [];
+    private BoardConfig _config = null!;
+    private DateTimeOffset _now;
 
     /// <summary>Types with sweep: false (decisions and terms): they never expire and are not backlog work.</summary>
     public HashSet<string> Permanent { get; private init; } = [];
@@ -66,7 +96,8 @@ public sealed partial class BoardFacts
     /// <summary>Loads the facts. <paramref name="projects"/> adds each project's progress, which reads every task and issue in a project.</summary>
     public static async Task<BoardFacts> Load(BoardDb db, Board board, bool projects = false)
     {
-        var facts = new BoardFacts { Permanent = new BoardConfig(board).NonSweep() };
+        var config = new BoardConfig(board);
+        var facts = new BoardFacts { Permanent = config.NonSweep(), _config = config, _now = DateTimeOffset.UtcNow };
         // IsOpen, as SQL can run it.
         var plans = await ReadRoutes.Live(db, board, RecordKind.Plan).Where(p => p.Stage != "done" && p.Stage != "closed").ToListAsync();
         var planIds = plans.Select(p => p.Id).ToList();
@@ -81,8 +112,12 @@ public sealed partial class BoardFacts
         {
             var plan = planKey[t.ParentId!.Value];
             facts._openTasks[t.Key] = plan;
+            facts._tasks[t.Key] = t;
+            foreach (Match m in KeyPattern().Matches(t.Title ?? "")) facts._titled.TryAdd(m.Value, t);
             foreach (Match m in KeyPattern().Matches(TaskText(t))) facts._named.TryAdd(m.Value, plan);
         }
+        var items = await ReadRoutes.Live(db, board, RecordKind.Item).Where(i => i.Stage != "done" && i.Stage != "closed").Select(i => i.Key).ToListAsync();
+        facts._openItems.UnionWith(items);
         var open = await db.Questions.AsNoTracking().Where(q => q.BoardId == board.Id && q.AnsweredAt == null).OrderBy(q => q.Key).ToListAsync();
         foreach (var q in open)
         {
@@ -180,6 +215,70 @@ public sealed partial class BoardFacts
         : Exploring(item) ? IssueGroup.Exploring
         : IssueGroup.Backlog;
 
+    /// <summary>
+    /// The open plan task that carries an item: the item's own link, or the first open task whose
+    /// title names it. A key deeper in a task's text puts the item in the plan (ActivePlan), but the
+    /// task may only refer to it, so that task's status and blockers say nothing about the item.
+    /// </summary>
+    private Record? TaskOf(Record item) =>
+        item.Fields.RootElement.TryGetProperty("taskId", out var link) && link.ValueKind == JsonValueKind.String
+        && _tasks.TryGetValue(link.GetString()!, out var linked) ? linked
+        : _titled.GetValueOrDefault(item.Key);
+
+    /// <summary>Someone holds the item now: it is open, and claimed within the board's claim time.</summary>
+    private bool Claimed(Record item) => IsOpen(item) && _config.ClaimLive(item, _now);
+
+    /// <summary>What an item or a task still waits for: open items, and open tasks of open plans. An
+    /// item also waits for what its task waits for. Resolved, archived and unknown keys hold nothing back.</summary>
+    private List<string> Blockers(Record work) =>
+        (work.Kind == RecordKind.Task ? work.BlockedBy : work.BlockedBy.Concat(TaskOf(work)?.BlockedBy ?? []))
+        .Where(k => _openItems.Contains(k) || _tasks.ContainsKey(k))
+        .Distinct()
+        .ToList();
+
+    /// <summary>The column an item stands in (WorkColumn), or null: closed, archived, a decision or a term.</summary>
+    public string? Column(Record item)
+    {
+        if (item.ArchivedAt is not null || IsPermanent(item)) return null;
+        if (item.Stage == "done") return WorkColumn.Done;
+        if (!IsOpen(item)) return null;
+        if (Claimed(item) || TaskOf(item)?.Status == "in_progress") return WorkColumn.Progress;
+        if (Blockers(item).Count > 0) return WorkColumn.Blocked;
+        if (InNextUp(item)) return WorkColumn.Ready;
+        if (Exploring(item)) return WorkColumn.Exploring;
+        return ActivePlan(item) is not null ? WorkColumn.Ready : WorkColumn.Inbox;
+    }
+
+    /// <summary>
+    /// The columns of a plan's tasks, by the same rules: {TASK-001: {column, blockers}}. A task that a
+    /// done or closed plan left undone was dropped, so it is not here; its done tasks are.
+    /// </summary>
+    private JsonObject Work(JsonArray tasks)
+    {
+        var work = new JsonObject();
+        foreach (var t in tasks)
+        {
+            var key = (string)t!["id"]!;
+            if ((string?)t["status"] == "done")
+            {
+                work[key] = new JsonObject { ["column"] = WorkColumn.Done };
+            }
+            else if (_tasks.TryGetValue(key, out var task))
+            {
+                var blockers = Blockers(task);
+                var o = new JsonObject
+                {
+                    ["column"] = task.Status == "in_progress" ? WorkColumn.Progress : blockers.Count > 0 ? WorkColumn.Blocked : WorkColumn.Ready,
+                };
+                if (blockers.Count > 0) o["blockers"] = Keys(blockers);
+                work[key] = o;
+            }
+        }
+        return work;
+    }
+
+    private static JsonArray Keys(IEnumerable<string> keys) => new(keys.Select(k => (JsonNode)k).ToArray());
+
     /// <summary>Counts toward the backlog: open, in no plan, and of a type that expires.</summary>
     public bool InBacklog(Record item) => State(item) == ItemState.Backlog && !IsPermanent(item);
 
@@ -203,7 +302,9 @@ public sealed partial class BoardFacts
 
     /// <summary>
     /// The derived fields a read adds with ?derived=true. Every record: open. An item: state, group,
-    /// plan, exploring, needsYou and questions. A project: progress, when the facts were loaded with it.
+    /// plan, exploring, needsYou and questions; column, and what it rests on: task, blockers, claimed and
+    /// claimUntil (when the claim lapses: no event says so). A plan: work, its tasks' columns. A
+    /// project: progress, when the facts were loaded with it.
     /// </summary>
     public void Decorate(JsonObject o, Record item)
     {
@@ -213,6 +314,7 @@ public sealed partial class BoardFacts
             var p = _progress.GetValueOrDefault(item.Key) ?? new ProjectProgress(0, 0, "issues");
             o["progress"] = new JsonObject { ["done"] = p.Done, ["total"] = p.Total, ["of"] = p.Of };
         }
+        if (item.Kind == RecordKind.Plan) o["work"] = Work(o["tasks"] as JsonArray ?? []);
         if (item.Kind != RecordKind.Item) return;
         o["state"] = State(item);
         if (Group(item) is { } group) o["group"] = group;
@@ -220,7 +322,15 @@ public sealed partial class BoardFacts
         o["exploring"] = Exploring(item);
         o["needsYou"] = NeedsYou(item);
         var questions = OpenQuestions(item);
-        if (questions.Count > 0) o["questions"] = new JsonArray(questions.Select(q => (JsonNode)q).ToArray());
+        if (questions.Count > 0) o["questions"] = Keys(questions);
+        if (Column(item) is { } column) o["column"] = column;
+        if (!IsOpen(item)) return;
+        if (TaskOf(item) is { } task) o["task"] = task.Key;
+        var blockers = Blockers(item);
+        if (blockers.Count > 0) o["blockers"] = Keys(blockers);
+        if (!Claimed(item)) return;
+        o["claimed"] = true;
+        if (_config.ClaimTtlHours is { } ttl) o["claimUntil"] = V0Json.Time(item.AssignedAt!.Value.AddHours(ttl));
     }
 
     /// <summary>The backlog count against the cap.</summary>
