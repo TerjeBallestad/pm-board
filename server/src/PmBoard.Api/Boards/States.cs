@@ -94,28 +94,25 @@ public sealed partial class BoardFacts
     }
 
     /// <summary>
-    /// Each project's progress: done over total of the tasks in its plans. A closed plan counts for
-    /// nothing: it was given up, so its tasks are neither work done for the project nor work left. A
-    /// project whose plans give no task to count (it has none, or only closed or empty ones) counts
-    /// its issues, done or closed over all.
+    /// Each project's progress: done over total of the tasks in its plans. An open plan's tasks count
+    /// in full. A plan that ended, done or closed, counts its done tasks only: finished work stays
+    /// finished, and a task left there was dropped. A project whose plans give no task to count has
+    /// its issues in place of them, without the closed ones, which were dropped too.
     /// </summary>
     private static async Task<Dictionary<string, ProjectProgress>> Progress(BoardDb db, Board board, BoardFacts facts)
     {
-        var plans = await ReadRoutes.Live(db, board, RecordKind.Plan)
-            .Where(p => p.SprintKey != null && p.Stage != "closed")
-            .Select(p => new { p.Id, p.SprintKey })
-            .ToDictionaryAsync(p => p.Id, p => p.SprintKey!);
+        var plans = await ReadRoutes.Live(db, board, RecordKind.Plan).Where(p => p.SprintKey != null).ToDictionaryAsync(p => p.Id);
         var tasks = await db.Records.AsNoTracking()
             .Where(t => t.Kind == RecordKind.Task && t.ParentId != null && plans.Keys.Contains(t.ParentId.Value))
-            .Select(t => new { Plan = t.ParentId!.Value, t.Status })
+            .Select(t => new { Plan = t.ParentId!.Value, Done = t.Status == "done" })
             .ToListAsync();
         var issues = (await ReadRoutes.Live(db, board, RecordKind.Item).Where(i => i.SprintKey != null).ToListAsync())
-            .Where(i => !facts.IsPermanent(i));
+            .Where(i => !facts.IsPermanent(i) && i.Stage != "closed");
         var progress = issues.GroupBy(i => i.SprintKey!)
             .ToDictionary(g => g.Key, g => new ProjectProgress(g.Count(i => !IsOpen(i)), g.Count(), "issues"));
-        foreach (var g in tasks.GroupBy(t => plans[t.Plan]))
+        foreach (var g in tasks.Where(t => t.Done || IsOpen(plans[t.Plan])).GroupBy(t => plans[t.Plan].SprintKey!))
         {
-            progress[g.Key] = new ProjectProgress(g.Count(t => t.Status == "done"), g.Count(), "tasks");
+            progress[g.Key] = new ProjectProgress(g.Count(t => t.Done), g.Count(), "tasks");
         }
         return progress;
     }

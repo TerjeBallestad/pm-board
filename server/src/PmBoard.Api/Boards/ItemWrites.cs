@@ -211,10 +211,12 @@ public static class ItemWrites
             : d.GetValueKind() == JsonValueKind.String && double.TryParse((string)d!, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n
             : double.NaN;
         var nonSweep = w.Cfg.NonSweep();
-        var done = await ReadRoutes.Live(w.Db, w.Board, RecordKind.Item).Where(r => r.Stage == "done").ToListAsync();
+        // Resolved, by the one rule: a closed item too, as the expiry takes open items only (CAP-038).
+        // 0.x swept done items only.
+        var resolved = (await ReadRoutes.Live(w.Db, w.Board, RecordKind.Item).ToListAsync()).Where(r => !BoardFacts.IsOpen(r));
         // Types with sweep: false are permanent records: decisions and terms outlive the work.
         var cutoff = w.Now.ToUnixTimeMilliseconds() - days * 24 * 60 * 60 * 1000;
-        var eligible = done
+        var eligible = resolved
             .Where(r => r.Type is null || !nonSweep.Contains(r.Type))
             .Where(r => (r.DoneAt ?? r.UpdatedAt ?? r.CreatedAt) is { } at && at.ToUnixTimeMilliseconds() < cutoff)
             .Select(r => r.Key)

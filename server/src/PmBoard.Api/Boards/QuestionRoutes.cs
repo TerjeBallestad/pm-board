@@ -113,10 +113,8 @@ public static partial class QuestionRoutes
         if (await ReadRoutes.Board(db, slug) is not { } board) return ReadRoutes.NotFound();
         var facts = await BoardFacts.Load(db, board);
         var open = await db.Questions.AsNoTracking().Where(x => x.BoardId == board.Id && x.AnsweredAt == null).OrderBy(x => x.CreatedAt).ThenBy(x => x.Key).ToListAsync();
-        var live = (await ReadRoutes.Live(db, board, RecordKind.Item).ToListAsync())
-            .Where(BoardFacts.IsOpen)
-            .OrderBy(r => r.Key, StringComparer.Ordinal)
-            .ToList();
+        // Every live item: UrgentWork, NextUp and InBacklog each leave out the resolved ones.
+        var live = (await ReadRoutes.Live(db, board, RecordKind.Item).ToListAsync()).OrderBy(r => r.Key, StringComparer.Ordinal).ToList();
         return Results.Json(
             new JsonObject
             {

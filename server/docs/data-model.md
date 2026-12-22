@@ -228,8 +228,9 @@ the facts; triage holds the rules (cli/triage/TRIAGE.md).
   derived field of the board again after each event (`&fields=id,open,...`).
 - **A project has one progress number (DD-044, point 8):** `progress: {done, total, of}` on a
   derived read of `sprints`. It is done over total of the tasks in the project's plans (`of: tasks`).
-  A closed plan counts for nothing, its done tasks too. A project whose plans give no task to count
-  has its issues in place of them (`of: issues`), and there a closed issue counts as done.
+  An open plan's tasks count in full. A plan that ended (done or closed) counts its done tasks only:
+  finished work stays finished, and a task left there was dropped. A project whose plans give no task
+  to count has its issues in place of them (`of: issues`), without the closed ones.
 - **The backlog** counts items in the backlog state, of a type that expires: decisions and terms
   (types with `sweep: false`) are never backlog work. The cap is 30. The server reports the count
   and how far over it is; triage keeps it.

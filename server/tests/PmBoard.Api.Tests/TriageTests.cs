@@ -519,19 +519,59 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
             Assert.Equal(one.ToJsonString(), listed.ToJsonString());
             return ((int)one["done"]!, (int)one["total"]!, (string)one["of"]!);
         }
-        Assert.Equal((2, 3, "issues"), await Progress());
+        // The closed one was dropped: it is not in the total.
+        Assert.Equal((1, 2, "issues"), await Progress());
+        // An archived issue counts for nothing.
+        await Post($"/api/boards/{slug}/items/archive", new { ids = new[] { "SB-006" } });
+        Assert.Equal((0, 1, "issues"), await Progress());
 
-        // PLAN-001: one of two tasks done. PLAN-002 is done, with its one task still pending: a done
-        // plan's tasks count as they are.
+        // PLAN-001 is open: both its tasks count, one is done.
         await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-001", new { sprintId = "SPRINT-001" });
         Assert.Equal((1, 2, "tasks"), await Progress());
+        // PLAN-002 is done with its one task still pending: that task was dropped.
         await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-002", new { sprintId = "SPRINT-001" });
-        Assert.Equal((1, 3, "tasks"), await Progress());
-        // A closed plan leaves the count, its done task too; with no other plan the issues count.
+        Assert.Equal((1, 2, "tasks"), await Progress());
+        // A closed plan keeps its finished work and drops the rest. So does a done one.
         await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-001", new { stage = "closed" });
-        Assert.Equal((0, 1, "tasks"), await Progress());
-        await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-002", new { stage = "closed" });
-        Assert.Equal((2, 3, "issues"), await Progress());
+        Assert.Equal((1, 1, "tasks"), await Progress());
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-001", new { stage = "done" });
+        Assert.Equal((1, 1, "tasks"), await Progress());
+        // With no task to count, the issues count.
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-001", new { sprintId = (string?)null });
+        Assert.Equal((0, 1, "issues"), await Progress());
+    }
+
+    [Fact]
+    public async Task An_archived_item_is_not_open_and_triage_shows_no_plan_on_it()
+    {
+        var slug = await Board(""", { "id": "SB-006", "type": "issue", "title": "Linked", "stage": "inbox", "priority": "urgent", "taskId": "TASK-001", "nextUp": { "reason": "r" } }""");
+        Assert.Equal("PLAN-001", (string?)(await Get($"/api/boards/{slug}/triage")).Body!["open"]!.AsArray().Single(x => (string)x!["id"]! == "SB-006")!["plan"]);
+        await Post($"/api/boards/{slug}/items/archive", new { ids = new[] { "SB-006" } });
+        // Its stage is still inbox: the archive alone makes it not open.
+        var one = (await Get($"/api/boards/{slug}/items/archived?derived=true")).Body!.AsArray().Single(x => (string)x!["id"]! == "SB-006")!.AsObject();
+        Assert.Equal(("archived", false, false), ((string)one["state"]!, (bool)one["open"]!, (bool)one["needsYou"]!));
+        Assert.False(one.ContainsKey("plan") || one.ContainsKey("group"));
+        var triage = (await Get($"/api/boards/{slug}/triage")).Body!;
+        Assert.False(triage["archived"]!.AsArray().Single(x => (string)x!["id"]! == "SB-006")!.AsObject().ContainsKey("plan"));
+        Assert.Empty(triage["nextUp"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task The_sweep_takes_a_closed_item_as_it_takes_a_done_one()
+    {
+        var old = Ago(TimeSpan.FromDays(3));
+        var slug = await Board(
+            $$"""
+            ,
+            { "id": "SB-006", "type": "issue", "title": "Closed", "stage": "closed", "updatedAt": "{{old}}" },
+            { "id": "SB-007", "type": "issue", "title": "Done", "stage": "done", "updatedAt": "{{old}}" },
+            { "id": "SB-008", "type": "issue", "title": "Open", "stage": "inbox", "updatedAt": "{{old}}" },
+            { "id": "SB-009", "type": "issue", "title": "Closed today", "stage": "closed", "updatedAt": "{{Ago(TimeSpan.FromHours(1))}}" },
+            { "id": "DD-002", "type": "decision", "title": "Closed decision", "stage": "closed", "updatedAt": "{{old}}" }
+            """
+        );
+        var swept = (await Post($"/api/boards/{slug}/items/archive/sweep", new { days = 2 })).Body!;
+        Assert.Equal(["SB-006", "SB-007"], swept["ids"]!.AsArray().Select(x => (string)x!));
     }
 
     // --- expiry ---
