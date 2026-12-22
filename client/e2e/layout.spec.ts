@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectTooltip } from './tooltips';
+import { withQuestion } from './db';
 
 // DD-039's layout in pm-board, on Bob 2.0's tokens, with 2.1's selected state and IconButton
 // (DD-041): the frame and the inset panel, no rail, the kanban's columns, the floating detail
@@ -31,6 +32,10 @@ import { expectTooltip } from './tooltips';
 //   where the secondary grey is due).
 
 const B = '/e2e';
+
+// SB-002 has a question, so the Activity view has a Needs you section.
+test.beforeEach(({ page }) => withQuestion(page));
+
 /** The kanban card whose own id is this key (another card can name it as a blocker). */
 const cardOf = (page: Page, id: string) => page.locator('.pm-card', { has: page.locator('.pm-card-id', { hasText: new RegExp(`^${id}$`) }) });
 const css = (l: Locator, prop: string) => l.evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop);
@@ -216,17 +221,21 @@ const statusOf = (row: Locator) => row.locator('svg.status-shape');
 /** Every row in the list has a status shape, and every id and every shape starts at the same x. */
 async function expectIdsInLine(rows: Locator) {
   await expect(rows.first()).toBeVisible();
+  // Measure in the loaded fonts. There the browser rounds the id slot's `ch` width and a full id's
+  // own width 1/64 px apart, so "in line" is within half a pixel, not the same number.
+  await rows.page().evaluate(() => document.fonts.ready.then(() => undefined));
   const all = await rows.all();
   expect(all.length).toBeGreaterThan(1);
   const xs = new Set<number>();
   const shapes = new Set<number>();
+  const spread = (ns: Set<number>) => Math.max(...ns) - Math.min(...ns);
   for (const row of all) {
     await expect(statusOf(row)).toHaveCount(1);
     xs.add((await row.locator('.list-row-id').boundingBox())!.x);
     shapes.add((await statusOf(row).boundingBox())!.x);
   }
-  expect([...xs]).toHaveLength(1);
-  expect([...shapes]).toHaveLength(1);
+  expect(spread(xs)).toBeLessThan(0.5);
+  expect(spread(shapes)).toBeLessThan(0.5);
 }
 
 test('every list row shows its stage as a status shape, and the ids stay in line', async ({ page }) => {
