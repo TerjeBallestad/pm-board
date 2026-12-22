@@ -7,29 +7,29 @@ import { useBoardCtx } from '../BoardContext';
 import { BoardRecordRow, PriorityIcon } from '../components/RowParts';
 import { Markdown } from '../components/Markdown';
 import { empty } from '../classes';
-import { ISSUE_GROUPS, isTicket, matchesSearch, type IssueGroup } from '../model';
+import { isTicket, matchesSearch } from '../model';
 import { relativeTime, shortTime } from '../time';
 import { Group, groupMark, idWidth, list } from '../views/Lists';
 import { Kanban, projectEntries } from './Board';
 import type { Layout } from './layout';
-import { isOpen, issueGroup, newest, openIssues, planMoved, project, projects } from './rules';
+import { ISSUE_GROUPS, isOpen, issueGroup, type IssueGroup, newest, openIssues, planMoved, project, projects } from './rules';
 import { Capped, MoreRow, PlanRow, plural, ProjectRow, TaskRow } from './rows';
 
 const GROUP: Record<IssueGroup, { name: string; mark: React.ReactNode }> = {
   urgent: { name: 'Urgent', mark: <PriorityIcon priority="urgent" decorative /> },
   active: { name: 'Active', mark: groupMark('ring', 0.5) },
   exploring: { name: 'Exploring', mark: groupMark('ring', 0) },
-  backlog: { name: 'Backlog', mark: groupMark('dashed') },
+  inbox: { name: 'Inbox', mark: groupMark('dashed') },
 };
 
 /** The board's issues, as a list in DD-043's groups, newest first in each, or as the kanban. */
-export function IssuesPage({ layout }: { layout: Layout }) {
+export function IssuesPage({ layout, nextUp }: { layout: Layout; nextUp: ReadonlySet<string> }) {
   const { board, search, open, openId } = useBoardCtx();
   const match = board.items.filter((i) => isTicket(i, board.config) && matchesSearch(i, search));
   const issues = match.filter(isOpen).sort((a, b) => newest(a.createdAt, b.createdAt));
   const done = match.filter((i) => i.stage === 'done').sort((a, b) => newest(a.doneAt || a.updatedAt, b.doneAt || b.updatedAt));
   if (!issues.length && !done.length) return <div className={empty}>{search ? `No issue matches “${search}”.` : 'No issues.'}</div>;
-  if (layout === 'board') return <Kanban entries={match.map((item) => ({ item }))} filtered={!!search} />;
+  if (layout === 'board') return <Kanban entries={match.map((item) => ({ item }))} nextUp={nextUp} filtered={!!search} />;
   return (
     <div className={list} style={idWidth([...issues, ...done].map((t) => t.id))}>
       {!issues.length && <p className="px-3 pt-1 pb-4 text-body text-muted">{search ? 'No open issue matches.' : 'Nothing is open.'}</p>}
@@ -121,7 +121,7 @@ function PlanBlock({ plan }: { plan: Plan }) {
 
 /** One page for one project: where it goes, then its work as the kanban, or as its plans with their
  *  tasks, its open issues and what is done. */
-export function ProjectPage({ id, layout }: { id: string; layout: Layout }) {
+export function ProjectPage({ id, layout, nextUp }: { id: string; layout: Layout; nextUp: ReadonlySet<string> }) {
   const { board, open, openId } = useBoardCtx();
   const s = board.sprints.find((x) => x.id === id);
   if (!s) return <div className={empty}>No project {id} on this board.</div>;
@@ -165,7 +165,7 @@ export function ProjectPage({ id, layout }: { id: string; layout: Layout }) {
     return (
       <>
         {head}
-        {entries.length ? <Kanban entries={entries} inProject /> : <p className="px-3 text-body text-muted">{p.finished.length ? 'Nothing is open. The list has its closed plans.' : 'No plan and no issue yet.'}</p>}
+        {entries.length ? <Kanban entries={entries} nextUp={nextUp} inProject /> : <p className="px-3 text-body text-muted">{p.finished.length ? 'Nothing is open. The list has its closed plans.' : 'No plan and no issue yet.'}</p>}
       </>
     );
   }

@@ -13,7 +13,8 @@
 // A project (a sprint) is a ring filled by its resolved tickets, or done once it is not active.
 import { StatusDot, type StatusShape } from '@terjeballestad/bob';
 import type { Item, Plan } from '../api';
-import { activePlanOf, computeProjects, isTicket, issueGroup, projectProgress, taskProgress, type Board } from '../model';
+import { activePlanOf, computeProjects, isTicket, projectProgress, taskProgress, type Board } from '../model';
+import { isExploring } from '../frame/rules';
 import { sentence } from './kinds';
 
 export const DEFAULT_STAGES = ['inbox', 'exploring', 'sdd', 'planned', 'done'];
@@ -68,7 +69,7 @@ export function recordStatus(b: Board, id: string): Status | null {
     if (item.stage !== 'done' && item.stage !== 'closed' && isTicket(item, b.config)) {
       const active = activePlanOf(b, item);
       if (active) return { shape: 'ring', progress: 0.5, label: 'Active' };
-      return issueGroup(b, item) === 'exploring' ? { shape: 'ring', progress: 0, label: 'Exploring' } : { shape: 'dashed', label: 'Backlog' };
+      return isExploring(item) ? { shape: 'ring', progress: 0, label: 'Exploring' } : { shape: 'dashed', label: 'Inbox' };
     }
     return stageStatus(item.stage, stages);
   }

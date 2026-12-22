@@ -129,13 +129,13 @@ export function Overview({ ready, scope, openKey }: { ready: Ready[]; scope: Boa
       <Group name="In progress" count={s.running.length} mark={<StatusDot shape="live" className="pm-group-mark" />}>
         {els(s.running)}
       </Group>
+      <Group name="Next up" count={s.nextUp.length} mark={<Icon icon={ArrowRight} className="pm-group-mark text-muted" />}>
+        {els(s.nextUp)}
+      </Group>
       <Group name="Projects" count={s.moving.length || projectRows.length} mark={<Icon icon={Box} className="pm-group-mark text-muted" />}>
         <Capped cap={cap} exact={s.moving.length > 0} more={(n) => (s.moving.length ? `${n} more with no news in two weeks` : `${n} more`)}>
           {projectRows}
         </Capped>
-      </Group>
-      <Group name="Next up" count={s.nextUp.length} mark={<Icon icon={ArrowRight} className="pm-group-mark text-muted" />}>
-        {els(s.nextUp)}
       </Group>
       <Group name="Exploring" count={s.exploring.length} mark={groupMark('ring', 0)}>
         <Capped>{els(s.exploring)}</Capped>

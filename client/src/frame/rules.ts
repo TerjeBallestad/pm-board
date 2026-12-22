@@ -2,7 +2,7 @@
 // then deletes this file. Until then the client works them out here, and only here.
 import type { Item, Plan, Sprint, Task } from '../api';
 import { isClaimLive } from '../components/status';
-import { isResolvedStage, isTicket, issueGroup as modelGroup, type Board, type IssueGroup } from '../model';
+import { activePlanOf, isResolvedStage, isTicket, type Board } from '../model';
 import type { Ready } from './store';
 
 export const DAY = 24 * 3600 * 1000;
@@ -17,14 +17,17 @@ export const isOpen = (e: { stage?: string }) => !isResolvedStage(e.stage);
 export const openIssues = (b: Board) => b.items.filter((i) => isTicket(i, b.config) && isOpen(i));
 export const openPlans = (b: Board) => b.plans.filter(isOpen);
 
-/** Exploring: it needs a session with Terje before anyone can build it. The one place that says so;
- *  TASK-046 settles whether a grill or probe label counts too. Today it does not. */
+/** Exploring: it needs a session with Terje before anyone can build it. The one place that says so:
+ *  the flag or the stage. A grill or probe label is a kind, not a state (TASK-046). */
 export const isExploring = (i: Item) => !!i.exploring || i.stage === 'exploring';
 
-/** DD-043's groups for the lists, on this file's exploring rule. */
+/** DD-043's groups for the lists. What DD-043 calls the backlog reads Inbox (DD-044, 22 Dec). */
+export const ISSUE_GROUPS = ['urgent', 'active', 'exploring', 'inbox'] as const;
+export type IssueGroup = (typeof ISSUE_GROUPS)[number];
 export function issueGroup(b: Board, i: Item): IssueGroup {
-  const g = modelGroup(b, i);
-  return g === 'exploring' && !isExploring(i) ? 'backlog' : g;
+  if (/^(critical|urgent)$/i.test(i.priority || '')) return 'urgent';
+  if (activePlanOf(b, i)) return 'active';
+  return isExploring(i) ? 'exploring' : 'inbox';
 }
 
 export const newestNote = (t: Task) => (t.progressNotes || []).filter((n) => n.timestamp).sort((a, b) => newest(a.timestamp, b.timestamp))[0];
@@ -62,9 +65,9 @@ export interface Project {
 }
 
 /**
- * A project and its one progress number (DD-044 point 8): done over total of the tasks in its plans;
- * when no plan gives a task, its issues. A closed plan counts for nothing, and a closed issue is
- * done (TASK-046's comment on DD-044).
+ * A project and its one progress number (DD-044 point 8). An open plan counts all its tasks, an
+ * ended one only its done tasks. With no task to count, the project counts its issues, and an issue
+ * closed without being done is not in the total.
  */
 export function project(b: Board, s: Sprint): Project {
   const plans = b.plans.filter((p) => p.sprintId === s.id).sort((x, y) => newest(planMoved(x), planMoved(y)));
@@ -72,7 +75,7 @@ export function project(b: Board, s: Sprint): Project {
   const issues = items.filter(isOpen);
   const doneIssues = items.filter((i) => i.stage === 'done').sort((x, y) => newest(x.doneAt || x.updatedAt, y.doneAt || y.updatedAt));
   const open = plans.filter(isOpen);
-  const tasks = plans.filter((p) => p.stage !== 'closed').flatMap((p) => p.tasks || []);
+  const tasks = plans.flatMap((p) => (p.tasks || []).filter((t) => isOpen(p) || t.status === 'done'));
   const byTask = tasks.length > 0;
   const openTasks = open.flatMap((p) => p.tasks || []);
   return {
@@ -82,8 +85,8 @@ export function project(b: Board, s: Sprint): Project {
     finished: plans.filter((p) => !isOpen(p)),
     issues,
     doneIssues,
-    done: byTask ? tasks.filter((t) => t.status === 'done').length : items.length - issues.length,
-    total: byTask ? tasks.length : items.length,
+    done: byTask ? tasks.filter((t) => t.status === 'done').length : doneIssues.length,
+    total: byTask ? tasks.length : issues.length + doneIssues.length,
     unit: byTask ? 'task' : 'issue',
     running: openTasks.filter((t) => t.status === 'in_progress').length,
     fresh: openTasks.some((t) => t.status === 'in_progress' && hasNews(t)),
@@ -127,8 +130,9 @@ export function inProgress(b: Board) {
 
 // ---------- The kanban's columns ----------
 
-/** The columns, left to right: what needs Terje, what waits, what can start, what runs, what is done. */
-export const COLUMNS = ['exploring', 'blocked', 'ready', 'progress', 'done'] as const;
+/** The columns, left to right: what triage has not picked, what needs a session with Terje, what
+ *  waits, what can start, what runs, what is done. */
+export const COLUMNS = ['inbox', 'exploring', 'blocked', 'ready', 'progress', 'done'] as const;
 export type Column = (typeof COLUMNS)[number];
 type Work = { item: Item; task?: undefined } | { task: Task; item?: undefined };
 
@@ -158,9 +162,11 @@ export function blockersOf(b: Board, w: Work): string[] {
  *   3. Blocked: it waits for an open record or an open task. Before Exploring: a session on
  *      something that waits can not start either.
  *   4. Exploring: it needs a session with Terje.
- *   5. Ready: the rest. It can start now.
+ *   5. Ready: a plan task, an issue such a task carries, or an issue in triage's next up. It can
+ *      start now.
+ *   6. Inbox: the rest, open issues that triage has not picked. A plan task is never here.
  */
-export function columnOf(b: Board, w: Work): Column | null {
+export function columnOf(b: Board, w: Work, nextUp: ReadonlySet<string>): Column | null {
   if (w.item) {
     if (w.item.stage === 'done') return 'done';
     if (!isOpen(w.item)) return null;
@@ -171,5 +177,5 @@ export function columnOf(b: Board, w: Work): Column | null {
   }
   if (blockersOf(b, w).length) return 'blocked';
   if (w.item && isExploring(w.item)) return 'exploring';
-  return 'ready';
+  return !w.item || nextUp.has(w.item.id) || openTaskOf(b, w.item) ? 'ready' : 'inbox';
 }

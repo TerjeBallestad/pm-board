@@ -115,6 +115,7 @@ function HomeDetail({ ready, on, openId }: { ready: Ready[]; on: string | null; 
 
 function BoardPages({ ready, page, projectId, openId, live, find }: { ready: Ready; page: PageName; projectId: string; openId: string | null; live: boolean; find: string | null }) {
   const { board } = ready;
+  const nextUp = useMemo(() => new Set(ready.needs.nextUp.map((x) => x.id)), [ready.needs]);
   const terms = useTermIndex(board.items);
   const home = { label: boardName(board), href: `/${board.slug}` };
   const sprint = board.sprints.find((s) => s.id === projectId);
@@ -126,7 +127,7 @@ function BoardPages({ ready, page, projectId, openId, live, find }: { ready: Rea
       case 'issues':
         return (
           <Panel crumbs={[home, { label: 'Issues' }]} aside={`${countOpen(board)} open`} right={<>{off}<Filter page={page} what="issues" /><LayoutSwitch page="issues" layout={layout!} /><ArchiveLink slug={board.slug} /></>}>
-            <IssuesPage layout={layout!} />
+            <IssuesPage layout={layout!} nextUp={nextUp} />
           </Panel>
         );
       case 'projects':
@@ -138,7 +139,7 @@ function BoardPages({ ready, page, projectId, openId, live, find }: { ready: Rea
       case 'project':
         return (
           <Panel crumbs={[home, { label: 'Projects', href: `/${board.slug}/projects` }, { label: sprint?.name ?? projectId }]} right={<>{off}<LayoutSwitch page="project" layout={layout!} /></>}>
-            <ProjectPage key={projectId} id={projectId} layout={layout!} />
+            <ProjectPage key={projectId} id={projectId} layout={layout!} nextUp={nextUp} />
           </Panel>
         );
       case 'decisions':

@@ -3,7 +3,7 @@
 // (columnOf), never from the old stages. pm is read-only here: a card opens its record, no more.
 import { isValidElement, useState } from 'react';
 import { StatusDot } from '@terjeballestad/bob';
-import { Ban, ListChecks, Ticket } from 'lucide-react';
+import { ArrowRight, Ban, ListChecks, Ticket } from 'lucide-react';
 import type { Item, Plan, Task } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import { itemKind } from '../components/kinds';
@@ -35,11 +35,12 @@ export function projectEntries(b: BoardData, plans: Plan[], items: Item[]): Entr
   return [...tasks, ...alone.map((item): Entry => ({ item }))];
 }
 
-const NAME: Record<Column, string> = { exploring: 'Exploring', blocked: 'Blocked', ready: 'Ready', progress: 'In progress', done: 'Done' };
+const NAME: Record<Column, string> = { inbox: 'Inbox', exploring: 'Exploring', blocked: 'Blocked', ready: 'Ready', progress: 'In progress', done: 'Done' };
 const MARK: Record<Column, React.ReactNode> = {
+  inbox: groupMark('dashed'),
   exploring: groupMark('ring', 0),
   blocked: <Ban size={14} className="pm-group-mark text-muted" aria-hidden />,
-  ready: groupMark('dashed'),
+  ready: <ArrowRight size={14} className="pm-group-mark text-muted" aria-hidden />,
   progress: <StatusDot shape="live" className="pm-group-mark" />,
   done: groupMark('done'),
 };
@@ -57,12 +58,12 @@ function whenOf(e: Entry, column: Column) {
   return newestNote(e.task)?.timestamp ?? (column === 'done' ? e.plan.updatedAt : e.plan.createdAt);
 }
 
-export function Kanban({ entries, inProject, filtered }: { entries: Entry[]; inProject?: boolean; filtered?: boolean }) {
+export function Kanban({ entries, nextUp, inProject, filtered }: { entries: Entry[]; nextUp: ReadonlySet<string>; inProject?: boolean; filtered?: boolean }) {
   const { board } = useBoardCtx();
   const [extra, setExtra] = useState(0);
   const columns = new Map<Column, { e: Entry; when?: string }[]>(COLUMNS.map((c) => [c, []]));
   for (const e of entries) {
-    const c = columnOf(board, e);
+    const c = columnOf(board, e, nextUp);
     if (c) columns.get(c)!.push({ e, when: whenOf(e, c) });
   }
   for (const xs of columns.values()) xs.sort((x, y) => Number(isUrgent(y.e)) - Number(isUrgent(x.e)) || newest(x.when, y.when));
