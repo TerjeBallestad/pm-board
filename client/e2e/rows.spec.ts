@@ -297,7 +297,7 @@ test('edge data: the chip names the first blocker, a stray priority keeps its na
   await expect(chip(rowOf(page, 'SB-050'), 'label')).toHaveCount(0);
   await expect(chip(rowOf(page, 'SB-051'), 'label')).toHaveCount(0);
   // Ids of different lengths: the status shapes still line up.
-  const xs = await Promise.all(['SB-12', 'SB-123', 'SB-003'].map(async (id) => (await rowOf(page, id).locator('.pm-row-idstatus svg.status-shape').boundingBox())!.x));
+  const xs = await Promise.all(['SB-12', 'SB-123', 'SB-003'].map(async (id) => (await rowOf(page, id).locator('.pm-row-idstatus .pm-status').boundingBox())!.x));
   expect(new Set(xs.map(Math.round)).size).toBe(1);
   // The grey dot on the selected row (see above).
   await rowOf(page, 'SB-001').click();

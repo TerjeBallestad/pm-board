@@ -66,6 +66,56 @@ test('⌘K opens the search on every page, over every board and its archive', as
   await expect(page.locator('.pm-qo')).toHaveCount(0);
 });
 
+test('the search holds the keyboard: Escape closes it and only it, Tab stays inside, focus goes back', async ({ page }) => {
+  const box = page.locator('.pm-qo');
+  const inside = () => page.evaluate(() => !!document.activeElement?.closest('.pm-qo'));
+  // Over a record: the search closes, and the record stays.
+  await page.goto(`${B}/issues?open=SB-001`);
+  await expect(page.locator('.pm-slide')).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.locator('.pm-qo-input').fill('widget');
+  const rows = page.locator('.pm-qo-row');
+  await expect(rows.nth(1)).toBeVisible();
+  const n = await rows.count();
+  // Once round, both ways: the input, then each result, then the input again.
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (let i = 0; i <= n; i++) {
+      await page.keyboard.press(key);
+      expect(await inside(), `${key} ${i}`).toBe(true);
+    }
+    await expect(page.locator('.pm-qo-input')).toBeFocused();
+  }
+  // A result that has focus is the selected one, and Escape works from it.
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(rows.nth(1)).toBeFocused();
+  await expect(rows.nth(1)).toHaveAttribute('data-selected', 'true');
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await expect(page).toHaveURL(/open=SB-001(&|$)/);
+  await expect(page.locator('.pm-slide:not([data-closing])')).toBeFocused();
+  // Also when focus is on nothing.
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.locator('.pm-qo-input')).toBeFocused();
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await expect(page.locator('.pm-slide:not([data-closing])')).toBeVisible();
+  // From a row of the list, and from the sidebar.
+  await page.goto(`${B}/issues`);
+  const row = page.locator('.pm-content .list-row', { hasText: 'SB-003' });
+  await row.focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.locator('.pm-qo-input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+  const nav = page.locator('.pm-sidebar').getByRole('button', { name: 'Search' });
+  await nav.click();
+  await expect(page.locator('.pm-qo-input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(nav).toBeFocused();
+});
+
 test('Issues starts as a list and a project as a board; each remembers the last choice', async ({ page }) => {
   const isBoard = () => expect(page.locator('.pm-board')).toBeVisible();
   const isList = async () => {

@@ -91,7 +91,7 @@ export function Progress({ done, total, of }: ProgressCount) {
 
 /** How many tasks run. The mark pulses only when one of them has news. */
 const runningChip = (tasks: Task[], rank: 1 | 3 = 1) => (
-  <RowChip key="running" kind="running" rank={rank} mark={tasks.some(hasNews) ? <StatusDot shape="live" size={12} /> : <StatusDot shape="ring" progress={0.5} size={12} />}>
+  <RowChip key="running" kind="running" rank={rank} mark={tasks.some(hasNews) ? <StatusDot shape="live" size={12} /> : <StatusDot shape="ring" progress={1} size={12} />}>
     {`${tasks.length} in progress`}
   </RowChip>
 );

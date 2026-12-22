@@ -247,7 +247,8 @@ test('every nav row has its 16px outline icon in the label colour; the active ro
 });
 
 // TASK-042 (DD-043): the status shape sits after the id; ListRow's status slot holds the priority.
-const statusOf = (row: Locator) => row.locator('svg.status-shape');
+// Ready and blocked have their column's icon in its place (TASK-048).
+const statusOf = (row: Locator) => row.locator('svg.pm-status');
 /** Every row in the list has a status shape, and every id and every shape starts at the same x. */
 async function expectIdsInLine(rows: Locator) {
   await expect(rows.first()).toBeVisible();

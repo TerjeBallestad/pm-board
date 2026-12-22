@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import pg from 'pg';
 
@@ -28,4 +29,16 @@ export async function withQuestion(page: Page) {
     const q = { id: 'Q-001', on: 'SB-002', onTitle: '[grill] Rule on the widget', text: 'Round or square?', author: 'claude', createdAt: '2026-11-03T10:00:00.000Z' };
     await route.fulfill({ json: { ...needs, questions: [...needs.questions, q] } });
   });
+}
+
+/** The headers of a write to the real API: a token of its own, as `token create` stores one (its hash). */
+export async function writer() {
+  const token = 'pmb_e2e-writer';
+  await sql(`INSERT INTO users (id, name, created_at) SELECT gen_random_uuid(), 'e2e', now() WHERE NOT EXISTS (SELECT 1 FROM users WHERE name = 'e2e')`);
+  await sql(
+    `INSERT INTO tokens (id, user_id, name, hash, created_at)
+     SELECT gen_random_uuid(), id, 'e2e', $1, now() FROM users WHERE name = 'e2e' AND NOT EXISTS (SELECT 1 FROM tokens WHERE hash = $1)`,
+    [createHash('sha256').update(token).digest()],
+  );
+  return { Authorization: `Bearer ${token}` };
 }

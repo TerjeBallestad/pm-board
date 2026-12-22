@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ask, sql } from './db';
+import { ask, sql, writer } from './db';
 
 // One set of rules (DD-044 points 7 and 8, TASK-046): the server says what is open, active,
 // exploring, in which column a piece of work stands and what needs Terje, and every page shows that. These tests take real
@@ -43,10 +43,13 @@ const board = `(SELECT id FROM boards WHERE slug = '${SLUG}')`;
 const setStage = (key: string, stage: string) => sql(`UPDATE records SET stage = $1 WHERE key = $2 AND board_id = ${board}`, [stage, key]);
 
 async function clear() {
-  await sql(`DELETE FROM questions WHERE board_id = ${board}`);
-  await sql(`DELETE FROM records WHERE board_id = ${board} AND kind = 'task'`);
-  await sql(`DELETE FROM records WHERE board_id = ${board}`);
-  await sql(`DELETE FROM boards WHERE slug = '${SLUG}'`);
+  // A test may rename the board, or make another: their slugs all begin the same way.
+  const mine = `(SELECT id FROM boards WHERE slug LIKE '${SLUG}%')`;
+  await sql(`DELETE FROM questions WHERE board_id IN ${mine}`);
+  await sql(`DELETE FROM records WHERE board_id IN ${mine} AND kind = 'task'`);
+  await sql(`DELETE FROM records WHERE board_id IN ${mine}`);
+  await sql(`DELETE FROM board_aliases WHERE board_id IN ${mine}`);
+  await sql(`DELETE FROM boards WHERE slug LIKE '${SLUG}%'`);
 }
 
 test.beforeEach(async () => {
@@ -598,4 +601,222 @@ test('live: a claim that lapses leaves In progress with no event', async ({ page
   await page.clock.fastForward(40_000);
   await expect(group(page, 'In progress')).toHaveCount(0);
   await expect(group(page, 'Inbox')).toHaveText('5');
+});
+
+// ---------- The review of TASK-048 ----------
+
+const col = (page: Page, name: string) => page.locator(`.pm-board > [data-column="${name}"]`);
+const cards = async (page: Page, name: string) => (await col(page, name).locator('.pm-card-id').allTextContents()).sort();
+
+test("a project's board shows an issue's own state, and folds it into its task's card only in the same column", async ({ page }) => {
+  await add({ key: 'TASK-206', kind: 'task', title: 'Task 3: fix SB-231, SB-232 and SB-233', status: 'pending', parent: 'PLAN-201' });
+  await add({ key: 'SB-231', title: 'Claimed', sprint: 'SPRINT-201', claimed: '1 hour' });
+  await add({ key: 'SB-232', title: 'Exploring', sprint: 'SPRINT-201', fields: { exploring: true } });
+  await add({ key: 'SB-233', title: 'Blocked', sprint: 'SPRINT-201', blockedBy: ['SB-201'] });
+  await page.goto(`${B}/project/SPRINT-201`);
+  await expect(page.locator('.pm-board')).toBeVisible();
+  // SB-203 is ready, as its task is: that task's chip, and no card.
+  expect(await cards(page, 'ready')).toEqual(['TASK-201', 'TASK-206']);
+  await expect(col(page, 'ready').locator('.pm-card', { hasText: 'Fix SB-203' }).locator('[data-chip="issue"]')).toHaveText('SB-203');
+  await expect(col(page, 'ready').locator('.pm-card', { hasText: 'TASK-206' }).locator('[data-chip="issue"]')).toHaveCount(0);
+  expect(await cards(page, 'progress')).toEqual(['SB-231']);
+  expect(await cards(page, 'exploring')).toEqual(['SB-232']);
+  expect(await cards(page, 'blocked')).toEqual(['SB-233']);
+  // The task runs: the claimed issue is in its column now, so it is its chip.
+  await sql(`UPDATE records SET status = 'in_progress' WHERE key = 'TASK-206' AND board_id = ${board}`);
+  await expect(col(page, 'progress').locator('.pm-card-id')).toHaveText(['TASK-206']);
+});
+
+/** What a mark looks like: its shape or icon, and how full it is. */
+const look = (el: Element) => [...el.classList].filter((c) => /^(status-shape-|lucide-)/.test(c)).join(' ') + (el.getAttribute('data-progress') ?? '');
+
+test('no two columns share a mark, and a row has the mark of its column', async ({ page }) => {
+  for (const r of MEET) await add(r);
+  await page.goto(`${B}/issues?view=board`);
+  await expect(page.locator('.pm-board')).toBeVisible();
+  const head: Record<string, string> = {};
+  for (const c of ['inbox', 'exploring', 'blocked', 'ready', 'progress', 'done']) head[c] = await col(page, c).locator('.pm-board-head > .pm-group-mark').evaluate(look);
+  expect(Object.values(head).every(Boolean)).toBe(true);
+  expect(new Set(Object.values(head)).size).toBe(6);
+
+  await page.goto(`${B}/issues?view=list`);
+  await page.locator('.pm-group[data-group="Done"]').click();
+  const section = (name: string) => page.locator('.pm-group-section', { has: page.locator(`> .pm-group[data-group="${name}"]`) });
+  for (const [name, c] of [['Inbox', 'inbox'], ['Exploring', 'exploring'], ['Blocked', 'blocked'], ['Next up', 'ready'], ['In a plan', 'ready'], ['In progress', 'progress'], ['Done', 'done']]) {
+    expect(await section(name).locator('.pm-group-mark').evaluate(look), `${name} head`).toBe(head[c]);
+    const rows = await section(name).locator('.pm-status').evaluateAll((els) => els.map((e) => [...e.classList].filter((x) => /^(status-shape-|lucide-)/.test(x)).join(' ') + (e.getAttribute('data-progress') ?? '')));
+    expect(new Set(rows), `${name} rows`).toEqual(new Set([head[c]]));
+  }
+  // A plan's tasks: the one that can start has the arrow too, not the empty ring of Exploring.
+  await page.goto(`${B}/project/SPRINT-201?view=list`);
+  expect(await row(page, 'TASK-201').locator('.pm-status').evaluate(look)).toBe(head.ready);
+  await expect(row(page, 'TASK-201').getByRole('img', { name: 'Ready' })).toBeVisible();
+});
+
+test('in progress reads as one state: live while it runs, the same full pie at rest', async ({ page }) => {
+  await add({ key: 'TASK-207', kind: 'task', title: 'Task 4: held, with no news', status: 'in_progress', parent: 'PLAN-201' });
+  await page.goto(`${B}/project/SPRINT-201?view=list`);
+  expect(await row(page, 'TASK-207').locator('.pm-status').evaluate(look)).toBe('status-shape-ring1');
+  // The empty column's strip.
+  await page.goto(`${B}/issues?view=board`);
+  expect(await col(page, 'progress').locator('.pm-group-mark').evaluate(look)).toBe('status-shape-ring1');
+});
+
+test('the Done count is every done issue, not the cards that show', async ({ page }) => {
+  for (let n = 1; n <= 12; n++) await add({ key: `SB-25${String(n).padStart(2, '0')}`, title: `Done ${n}`, stage: 'done' });
+  await page.goto(`${B}/issues?view=board`);
+  await expect(col(page, 'done').locator('.pm-card')).toHaveCount(8);
+  await expect(col(page, 'done').locator('.pm-board-head > span')).toHaveText('12');
+  await col(page, 'done').getByRole('button', { name: '4 more' }).click();
+  await expect(col(page, 'done').locator('.pm-card')).toHaveCount(12);
+});
+
+test('the blocked chip is on the cards of Blocked only: work that runs is running', async ({ page }) => {
+  await add({ key: 'SB-226', title: 'Claimed and blocked', sprint: 'SPRINT-201', claimed: '1 hour', blockedBy: ['SB-201'] });
+  await add({ key: 'SB-234', title: 'Blocked', sprint: 'SPRINT-201', blockedBy: ['SB-201'] });
+  await add({ key: 'TASK-208', kind: 'task', title: 'Task 5: runs all the same', status: 'in_progress', parent: 'PLAN-201', blockedBy: ['SB-201'] });
+  await page.goto(`${B}/project/SPRINT-201`);
+  await expect(page.locator('.pm-board')).toBeVisible();
+  expect(await cards(page, 'progress')).toEqual(['SB-226', 'TASK-208']);
+  await expect(col(page, 'progress').locator('[data-chip="blocked"]')).toHaveCount(0);
+  await expect(col(page, 'blocked').locator('[data-chip="blocked"]')).toHaveText(['SB-201']);
+});
+
+/** A record on any of this spec's boards, made now. */
+const addTo = (slug: string, key: string, title: string, stage: string, archived = false) =>
+  sql(
+    `INSERT INTO records (id, board_id, key, kind, type, title, stage, fields, blocked_by, created_at, updated_at, archived_at)
+     SELECT gen_random_uuid(), id, $2, 'item', 'issue', $3, $4, '{}', '{}', now(), now(), CASE WHEN $5 THEN now() END FROM boards WHERE slug = $1`,
+    [slug, key, title, stage, archived],
+  );
+const newBoard = (slug: string, name: string) => sql(`INSERT INTO boards (id, slug, name, config) VALUES (gen_random_uuid(), $1, $2, '{}')`, [slug, name]);
+const search = async (page: Page, text: string) => {
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.locator('.pm-qo-input').fill(text);
+};
+
+test('search puts open before done, and done before the archive, also for one exact id', async ({ page }) => {
+  // SB-102 is open on the Second Board, and the oldest of the three.
+  await newBoard(`${SLUG}-old`, 'Old Board');
+  await addTo(SLUG, 'SB-102', 'The same key, done', 'done');
+  await addTo(`${SLUG}-old`, 'SB-102', 'The same key, archived', 'inbox', true);
+  await home(page);
+  await search(page, 'sb-102');
+  await expect(page.locator('.pm-qo-row')).toHaveCount(3);
+  await expect(page.locator('.pm-qo-row')).toContainText(['Second Board', 'The same key, done', 'The same key, archived']);
+  await page.keyboard.press('Escape');
+  // By word. The later the state, the newer the record and the better its title fits.
+  await addTo(SLUG, 'SB-261', 'Paint the zebra', 'inbox');
+  await addTo(SLUG, 'SB-262', 'Zebra, painted', 'done');
+  await addTo(SLUG, 'SB-263', 'Zebra, long gone', 'inbox', true);
+  await page.goto(B);
+  await search(page, 'zebra');
+  await expect(page.locator('.pm-qo-row')).toHaveCount(3);
+  await expect(page.locator('.pm-qo-row')).toContainText(['SB-261', 'SB-262', 'SB-263']);
+});
+
+test('a link to a record on Home with no board opens it on its board, or searches for it', async ({ page }) => {
+  await page.goto('/?open=SB-203');
+  await expect(page).toHaveURL(new RegExp(`/\\?open=SB-203&on=${SLUG}$`));
+  await expect(page.locator('.pm-slide')).toContainText('An issue the open plan names');
+  // A board that is gone is as no board.
+  await page.goto('/?open=SB-203&on=no-such-board');
+  await expect(page).toHaveURL(new RegExp(`/\\?open=SB-203&on=${SLUG}$`));
+  // Two boards have the key: the search shows both.
+  await addTo(SLUG, 'SB-101', 'The same key', 'inbox');
+  await page.goto('/?open=SB-101');
+  await expect(page.locator('.pm-qo-input')).toHaveValue('SB-101');
+  await expect(page.locator('.pm-qo-row')).toHaveCount(2);
+  await expect(page).toHaveURL(/\/$/);
+  // No board has it, and closing the search does not bring it back.
+  await page.goto('/?open=SB-999');
+  await expect(page.locator('.pm-qo')).toContainText('No record matches.');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.pm-qo')).toHaveCount(0);
+});
+
+test('live: a board renamed while its page is open moves to its new slug, and stays live there', async ({ page, request }) => {
+  const headers = await writer();
+  await page.goto(`${B}/issues?open=SB-203`);
+  await live(page);
+  const renamed = await request.patch(API, { headers, data: { slug: `${SLUG}-new`, name: 'Renamed Board' } });
+  expect(renamed.status()).toBe(200);
+  await expect(page).toHaveURL(new RegExp(`/${SLUG}-new/issues\\?open=SB-203(&|$)`));
+  await expect(page.locator('.pm-slide')).toContainText('An issue the open plan names');
+  await expect(page.locator('.pm-boards')).toContainText('Renamed Board');
+  await expect(page.locator('.pm-boards')).not.toContainText('Facts Board');
+  await live(page);
+  // A change after the rename: its event names the new slug.
+  await sql(`UPDATE records SET title = 'Changed after the rename' WHERE key = 'SB-206' AND board_id = (SELECT id FROM boards WHERE slug = '${SLUG}-new')`);
+  await expect(row(page, 'SB-206')).toContainText('Changed after the rename');
+  // Only the name: the page keeps its address.
+  await request.patch(`/api/boards/${SLUG}-new`, { headers, data: { name: 'Named Again' } });
+  await expect(page.locator('.pm-boards')).toContainText('Named Again');
+  await expect(page).toHaveTitle('Named Again · pm');
+});
+
+test('live: an empty board made while the open board still loads joins the sidebar', async ({ page, request }) => {
+  const headers = await writer();
+  let go = () => {};
+  const held = new Promise<void>((r) => (go = r));
+  await page.route(ALL, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${B}/issues`);
+  await expect(page.locator('.pm-boards')).toContainText('Facts Board');
+  const made = await request.post('/api/boards', { headers, data: { slug: `${SLUG}-empty`, name: 'Empty Board' } });
+  expect(made.status()).toBe(201);
+  await expect(page.locator('.pm-boards')).toContainText('Empty Board');
+  await expect(page.locator('.pm-content')).toContainText('Loading');
+  go();
+  await expect(row(page, 'SB-206')).toBeVisible();
+});
+
+test('live: the other boards wait for the open one, but no longer than 3 seconds', async ({ page }) => {
+  let go = () => {};
+  const held = new Promise<void>((r) => (go = r));
+  let first = 0;
+  let other = 0;
+  await page.route(ALL, async (route) => {
+    first ||= Date.now();
+    await held;
+    await route.continue();
+  });
+  page.on('request', (r) => r.url().endsWith('/api/boards/e2e/items?derived=true') && (other ||= Date.now()));
+  await page.goto(`${B}/issues`);
+  await expect.poll(() => other, { timeout: 8000 }).toBeGreaterThan(0);
+  expect(other - first).toBeGreaterThan(2500);
+  expect(other - first).toBeLessThan(4500);
+  go();
+});
+
+test('live: a board that goes away while it waits for a retry leaves no timer', async ({ page }) => {
+  // Only the timer of a claim waits 30 seconds or more here.
+  await page.addInitScript(() => {
+    const long = new Set<unknown>();
+    const [set, clear] = [window.setTimeout, window.clearTimeout];
+    window.setTimeout = ((f: () => void, ms?: number, ...a: unknown[]) => {
+      const id = set(f, ms, ...a);
+      if ((ms ?? 0) >= 30_000) long.add(id);
+      return id;
+    }) as typeof window.setTimeout;
+    window.clearTimeout = ((id?: number) => (long.delete(id), clear(id))) as typeof window.clearTimeout;
+    Object.assign(window, { long });
+  });
+  const long = () => page.evaluate(() => (window as unknown as { long: Set<unknown> }).long.size);
+  await add({ key: 'SB-240', title: 'Claimed', claimed: '1 hour' });
+  await home(page);
+  await live(page);
+  await expect.poll(long).toBe(1);
+  let failed = 0;
+  await page.route(ALL, (route) => (failed++, route.fulfill({ status: 500, body: 'down' })));
+  await resync();
+  await expect.poll(() => failed).toBe(1);
+  await notLive(page);
+  await clear();
+  await sql("SELECT pg_notify('board_changes', json_build_object('board', id, 'entity', 'board', 'id', '', 'action', 'resync')::text) FROM boards WHERE slug = 'e2e'");
+  await expect(page.locator('.pm-boards')).not.toContainText('Facts Board');
+  await page.waitForTimeout(300);
+  expect(await long()).toBe(0);
 });

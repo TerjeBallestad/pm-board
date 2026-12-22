@@ -23,7 +23,7 @@ import { doneWhen, newest, planMoved, project, projects } from './work';
 const GROUPS: { name: string; mark: React.ReactNode; has: (i: Item) => boolean }[] = [
   { name: COLUMN_NAME.progress, mark: COLUMN_MARK.progress, has: (i) => i.column === 'progress' },
   { name: 'Next up', mark: COLUMN_MARK.ready, has: (i) => i.column === 'ready' && !!i.nextUp },
-  { name: 'In a plan', mark: groupMark('ring', 0.5), has: (i) => i.column === 'ready' && !i.nextUp },
+  { name: 'In a plan', mark: COLUMN_MARK.ready, has: (i) => i.column === 'ready' && !i.nextUp },
   ...(['blocked', 'exploring', 'inbox'] as const).map((c) => ({ name: COLUMN_NAME[c], mark: COLUMN_MARK[c], has: (i: Item) => i.column === c })),
 ];
 /** Urgent first, then the newest. The kanban sorts its columns the same way. */

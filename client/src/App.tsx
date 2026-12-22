@@ -9,8 +9,8 @@ import { parse, redirect, type PageName } from './frame/routes';
 import { plural } from './frame/rows';
 import { Search } from './frame/Search';
 import { ArchiveLink, Filter, Panel, Sidebar } from './frame/Shell';
-import { boardName, openIssues, type Board } from './model';
-import { navigate, useLocation } from './router';
+import { boardName, findEntity, openIssues, type Board } from './model';
+import { navigate, useLocation, withOpen } from './router';
 import { notify } from './toast';
 import { useBoards, useTermIndex, type BoardState, type Boards } from './useBoards';
 import { ActivityView, ArchiveView, DecisionsView, GlossaryView } from './views/Lists';
@@ -35,7 +35,8 @@ export function App() {
   }, [moved]);
   const { slug, page, projectId } = parse(path);
   const { boards, open, error } = useBoards(slug);
-  const [searching, setSearching] = useState(false);
+  // What the search opens with, or null while it is closed.
+  const [searching, setSearching] = useState<string | null>(null);
   const [last, setLast] = useState(() => localStorage.getItem(LAST_BOARD));
 
   const known = open?.status === 'ready';
@@ -46,7 +47,7 @@ export function App() {
   }, [slug, known]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') (e.preventDefault(), setSearching((o) => !o));
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') (e.preventDefault(), setSearching((s) => (s === null ? '' : null)));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -62,20 +63,27 @@ export function App() {
     document.title = title;
   }, [title]);
 
+  // The open board has a new slug: go there once it has loaded, so the page does not empty.
+  const renamed = open?.status === 'ready' ? open.moved : undefined;
+  const there = renamed && boards?.find((x) => x.summary.slug === renamed)?.state.status !== 'loading';
+  useEffect(() => {
+    if (renamed && there) navigate(window.location.pathname.replace(/^\/[^/]+/, `/${renamed}`) + window.location.search, { replace: true });
+  }, [renamed, there]);
+
   const openId = params.get('open');
   return (
     <>
       <div className="pm-app surface-app">
-        <Sidebar boards={boards} slug={slug} expanded={slug ?? last} page={page} onSearch={() => setSearching(true)} />
+        <Sidebar boards={boards} slug={slug} expanded={slug ?? last} page={page} onSearch={() => setSearching('')} />
         {moved ? null : !slug || !open ? (
-          <Home boards={boards} error={error} openId={openId} on={params.get('on')} />
+          <Home boards={boards} error={error} openId={openId} on={params.get('on')} onSearch={setSearching} />
         ) : open.status === 'ready' ? (
           <BoardPages key={slug} board={open.board} live={open.live} page={page} projectId={projectId} openId={openId} find={params.get('find')} />
         ) : (
           <NoBoard slug={slug} name={boards?.find((x) => x.summary.slug === slug)?.summary.name ?? slug} state={open} />
         )}
       </div>
-      {searching && <Search boards={all} openBoard={open?.status === 'ready' ? open.board : null} onClose={() => setSearching(false)} />}
+      {searching !== null && <Search start={searching} boards={all} openBoard={open?.status === 'ready' ? open.board : null} onClose={() => setSearching(null)} />}
     </>
   );
 }
@@ -96,7 +104,7 @@ function NoBoard({ slug, name, state }: { slug: string; name: string; state: Exc
  *  the boards it has, and says how many still load. */
 const HOME_WAIT_MS = 3000;
 
-function Home({ boards, error, openId, on }: { boards: Boards['boards']; error: string | null; openId: string | null; on: string | null }) {
+function Home({ boards, error, openId, on, onSearch }: { boards: Boards['boards']; error: string | null; openId: string | null; on: string | null; onSearch: (q: string) => void }) {
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setWaited(true), HOME_WAIT_MS);
@@ -108,6 +116,17 @@ function Home({ boards, error, openId, on }: { boards: Boards['boards']; error: 
   const failed = (boards ?? []).flatMap((x) => (x.state.status === 'error' ? [{ summary: x.summary, message: x.state.message }] : []));
   const missing = [failed.length ? `${plural(failed.length, 'board')} could not load.` : '', loading ? `${plural(loading, 'board')} still loading.` : ''].filter(Boolean);
   const wait = !boards || (loading > 0 && !(waited && all.length));
+  // ?open=<key> with no board, or with a slug that is gone: a key can be on more than one board. When
+  // every board is here and one has it, it opens there. Else the search opens with the key in it.
+  const homeless = !wait && !!openId && !boards.some((x) => x.summary.slug === on);
+  const owners = homeless && !missing.length ? all.filter((b) => findEntity(b, openId)) : [];
+  const owner = owners.length === 1 ? owners[0].slug : null;
+  useEffect(() => {
+    if (!homeless) return;
+    if (owner) return navigate(`/?open=${encodeURIComponent(openId!)}&on=${owner}`, { replace: true });
+    navigate(withOpen(null), { replace: true });
+    onSearch(openId!);
+  }, [homeless, owner, openId, onSearch]);
   return (
     <>
       <Panel

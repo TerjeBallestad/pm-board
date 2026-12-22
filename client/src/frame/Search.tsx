@@ -69,19 +69,63 @@ function index(b: Board, archive: Item[]): Hit[] {
   return hits;
 }
 
-/** Lower is better, -1 is no match: the exact id, then the start of an id or a title, then every word. */
-function score(h: Hit, words: string[], q: string) {
+/** Lower is better, null is no match: the exact id, then the start of an id or a title, then every word.
+ *  In the exact ids, and in the rest, open comes before done, and done before the archive: a key can be
+ *  on more than one board. */
+function score(h: Hit, words: string[], q: string): number | null {
   const id = norm(h.id);
   const qn = norm(q);
-  if (qn && id === qn) return 0;
-  if (!words.every((w) => h.hay.includes(w))) return qn && /\d/.test(qn) && id.startsWith(qn) ? 1 : -1;
-  return (h.title.toLowerCase().startsWith(q.toLowerCase()) ? 1 : 2) + h.tier * 2;
+  if (qn && id === qn) return h.tier;
+  const rank = h.tier * 2 + 3;
+  if (!words.every((w) => h.hay.includes(w))) return qn && /\d/.test(qn) && id.startsWith(qn) ? rank : null;
+  return h.title.toLowerCase().startsWith(q.toLowerCase()) ? rank : rank + 1;
 }
 
 const CAP = 40;
 
-export function Search({ boards, openBoard, onClose }: { boards: Board[]; openBoard: Board | null; onClose: () => void }) {
-  const [q, setQ] = useState('');
+/**
+ * The search holds the keyboard while it is open, as the detail panel does. Escape closes it wherever
+ * focus is, and never reaches the panel behind it. Tab goes round inside it. On close, focus goes back
+ * to where it was; `leave` lets it go in place of that, when a result opens something new.
+ */
+function useDialogKeys(onClose: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Read while the first render runs: the input takes focus at the commit.
+  const [opener] = useState(() => document.activeElement);
+  const left = useRef(false);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        e.preventDefault();
+        return close.current();
+      }
+      if (e.key !== 'Tab') return;
+      const all = [...ref.current!.querySelectorAll<HTMLElement>('input, button')];
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      const to = e.shiftKey ? (at <= 0 ? all.length - 1 : null) : at === -1 || at === all.length - 1 ? 0 : null;
+      if (to !== null) (e.preventDefault(), all[to].focus());
+      // The panel behind holds Tab too: this one is not for it.
+      e.stopPropagation();
+    };
+    // At the window, before every other listener, so it works also when focus is on nothing.
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      if (left.current || !(opener instanceof HTMLElement) || opener === document.body) return;
+      const back = opener.isConnected ? opener : document.querySelector<HTMLElement>('main.pm-panel');
+      back?.focus({ preventScroll: true });
+    };
+  }, [opener]);
+  return { ref, leave: () => (left.current = true) };
+}
+
+/** `start` is what it searches for when it opens. */
+export function Search({ boards, openBoard, start = '', onClose }: { boards: Board[]; openBoard: Board | null; start?: string; onClose: () => void }) {
+  const [q, setQ] = useState(start);
+  const keys = useDialogKeys(onClose);
   const [sel, setSel] = useState(0);
   const archives = useArchives(boards);
   const failed = boards.filter((b) => archives.get(b.slug) === null);
@@ -97,8 +141,10 @@ export function Search({ boards, openBoard, onClose }: { boards: Board[]; openBo
     } else {
       const words = query.toLowerCase().split(/\s+/);
       hits = all
-        .map((h) => ({ h, s: score(h, words, query) }))
-        .filter((x) => x.s >= 0)
+        .flatMap((h) => {
+          const s = score(h, words, query);
+          return s === null ? [] : [{ h, s }];
+        })
         .sort((x, y) => x.s - y.s || newest(x.h.when, y.h.when))
         .map((x) => x.h);
     }
@@ -120,13 +166,14 @@ export function Search({ boards, openBoard, onClose }: { boards: Board[]; openBo
     if (sel) box.current?.querySelector('[data-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [sel]);
   const choose = (h: Hit) => {
+    keys.leave();
     onClose();
     navigate(h.href);
   };
   let at = -1;
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-scrim pt-[10vh]" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="Search" className="pm-qo surface-floating flex max-h-[72vh] w-[min(760px,calc(100vw-32px))] flex-col overflow-hidden rounded-xl border border-strong shadow-floating motion-safe:animate-modal-in" onClick={(e) => e.stopPropagation()}>
+      <div ref={keys.ref} role="dialog" aria-modal="true" aria-label="Search" className="pm-qo surface-floating flex max-h-[72vh] w-[min(760px,calc(100vw-32px))] flex-col overflow-hidden rounded-xl border border-strong shadow-floating motion-safe:animate-modal-in" onClick={(e) => e.stopPropagation()}>
         <input
           autoFocus
           className="pm-qo-input w-full shrink-0 border-0 border-b border-subtle bg-transparent px-4.5 py-3.5 text-base text-primary outline-none"
@@ -135,8 +182,7 @@ export function Search({ boards, openBoard, onClose }: { boards: Board[]; openBo
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') (e.stopPropagation(), onClose());
-            else if (e.key === 'ArrowDown') (e.preventDefault(), setSel((s) => Math.min(s + 1, flat.length - 1)));
+            if (e.key === 'ArrowDown') (e.preventDefault(), setSel((s) => Math.min(s + 1, flat.length - 1)));
             else if (e.key === 'ArrowUp') (e.preventDefault(), setSel((s) => Math.max(s - 1, 0)));
             else if (e.key === 'Enter' && flat[sel]) choose(flat[sel]);
           }}
@@ -153,7 +199,7 @@ export function Search({ boards, openBoard, onClose }: { boards: Board[]; openBo
               {g.hits.map((h) => {
                 const i = ++at;
                 return (
-                  <button key={h.key} data-selected={i === sel} className={cx('pm-qo-row flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-sm border-0 px-3 text-left', i === sel ? 'bg-selected' : 'bg-transparent', h.tier > 0 && i !== sel && 'opacity-60')} onMouseMove={() => setSel(i)} onClick={() => choose(h)}>
+                  <button key={h.key} data-selected={i === sel} className={cx('pm-qo-row flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-sm border-0 px-3 text-left', i === sel ? 'bg-selected' : 'bg-transparent', h.tier > 0 && i !== sel && 'opacity-60')} onMouseMove={() => setSel(i)} onFocus={() => setSel(i)} onClick={() => choose(h)}>
                     <span className="inline-flex size-3.5 shrink-0">{h.kind === 'project' ? <Icon icon={Box} className="text-muted" /> : <KindMark kind={h.kind} />}</span>
                     {h.kind && <span className="sr-only">{sentence(h.kind)}</span>}
                     <span className="w-21 shrink-0 font-mono text-id text-muted">{h.id}</span>

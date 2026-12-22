@@ -2,13 +2,13 @@
 // it over the same records as their list. Its columns are the server's (Item.column, Plan.work).
 // pm is read-only here: a card opens its record, no more.
 import { isValidElement, useState } from 'react';
-import { StatusDot } from '@terjeballestad/bob';
-import { ArrowRight, Ban, ListChecks, Ticket } from 'lucide-react';
+import { Icon, StatusDot } from '@terjeballestad/bob';
+import { ListChecks, Ticket } from 'lucide-react';
 import { COLUMNS, type Column, type Item, type Plan, type Task } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import { itemKind } from '../components/kinds';
 import { blockerChip, findRecord, priorityLevel, recordChips, RowChip, rowTitle } from '../components/RowParts';
-import { StatusMark, taskStatus } from '../components/status';
+import { STATE_ICON, StatusMark, taskStatus } from '../components/status';
 import { TicketCard } from '../components/TicketCard';
 import { cx, hoverRow, monoDim, plainButton } from '../classes';
 import { COLUMN_NAME, isOpen, ticketKind } from '../model';
@@ -22,10 +22,11 @@ export type Entry = { item: Item; task?: undefined } | { task: Task; plan: Plan;
 
 /**
  * The cards of a project: the tasks of its plans, and its issues. An open issue that one of those
- * tasks carries is that task's chip, not a second card.
+ * tasks carries is that task's chip, not a second card, while both stand in one column. An issue that
+ * is claimed, blocked or exploring by itself has its own card there, or the board would hide it.
  */
 export function projectEntries(plans: Plan[], items: Item[]): Entry[] {
-  const tasks = plans.flatMap((plan) => (plan.tasks || []).filter((t) => plan.work[t.id]).map((task) => ({ task, plan, carries: items.filter((i) => isOpen(i) && i.task === task.id) })));
+  const tasks = plans.flatMap((plan) => (plan.tasks || []).filter((t) => plan.work[t.id]).map((task) => ({ task, plan, carries: items.filter((i) => isOpen(i) && i.task === task.id && i.column === plan.work[task.id].column) })));
   const carried = new Set(tasks.flatMap((t) => t.carries));
   return [...tasks, ...items.filter((i) => !carried.has(i)).map((item) => ({ item }))];
 }
@@ -33,12 +34,13 @@ export function projectEntries(plans: Plan[], items: Item[]): Entry[] {
 const columnOf = (e: Entry) => (e.item ? e.item.column : e.plan.work[e.task.id]?.column);
 const blockersOf = (e: Entry) => (e.item ? e.item.blockers : e.plan.work[e.task.id]?.blockers);
 
-/** A column's mark, on its head here and on its group in a list. */
+/** A column's mark, on its head here, on its group in a list and on its rows (status.tsx). No two
+ *  columns share one. */
 export const COLUMN_MARK: Record<Column, React.ReactNode> = {
   inbox: groupMark('dashed'),
   exploring: groupMark('ring', 0),
-  blocked: <Ban size={14} className="pm-group-mark text-muted" aria-hidden />,
-  ready: <ArrowRight size={14} className="pm-group-mark text-muted" aria-hidden />,
+  blocked: <Icon icon={STATE_ICON.blocked} className="pm-group-mark text-muted" />,
+  ready: <Icon icon={STATE_ICON.ready} className="pm-group-mark text-muted" />,
   progress: <StatusDot shape="live" className="pm-group-mark" />,
   done: groupMark('done'),
 };
@@ -105,8 +107,8 @@ export function Kanban({ entries, inProject, filtered }: { entries: Entry[]; inP
 function EmptyColumn({ column, older, onOpen }: { column: Column; older: number; onOpen: () => void }) {
   const inside = (
     <>
-      {/* The live mark pulses for work that runs: an empty column has none. */}
-      {column === 'progress' ? groupMark('ring', 0.5) : COLUMN_MARK[column]}
+      {/* The live mark pulses for work that runs. An empty column has none: the same full pie, grey and still. */}
+      {column === 'progress' ? groupMark('ring', 1) : COLUMN_MARK[column]}
       <span className={monoDim}>{older}</span>
       <span className="pm-board-strip-name text-body text-muted">{COLUMN_NAME[column]}</span>
     </>

@@ -1,17 +1,21 @@
 // A record's status as one of Bob's drawn status shapes (DD-042): the shape before the id on every
-// list row. A status is never an icon from the set, so it can not look like a kind.
+// list row. Ready and blocked are the two exceptions: Bob has no shape for them, and a half pie or an
+// empty ring reads as work that has started or as another column. They take the arrow and the ban
+// sign of their column heads, in the meta grey, which no kind uses.
 //
 // An open issue shows the column the server puts it in (DD-044), as its group's header does:
 //   inbox                 dashed ring: triage has not picked it
 //   exploring             an empty ring
-//   ready                 a half pie: next up, or in an open plan
-//   progress              live: the full pie that pulses, while an agent holds it or its task runs
-//   blocked               the shape it would have if nothing held it back; the blocked chip says why
+//   ready                 an arrow: next up, or in an open plan
+//   progress              live: the full pie that pulses, while an agent holds it or its task runs;
+//                         the same pie, grey and still, when there is no news of it for a day
+//   blocked               the ban sign; the blocked chip says what it waits for
 //   done                  Bob's disc with the cut-out check, in the accent
 //   closed                canceled: the disc with the cut-out x (closed without being done)
-// A decision, a term, a map and an old record show their stage, with a pie for the stages between
+// A plan task shows its column in the same way. A decision, a term, a map and an old record show their stage, with a pie for the stages between
 // inbox and done. A plan and a project are rings filled by their progress.
-import { StatusDot, type StatusShape } from '@terjeballestad/bob';
+import { Icon, StatusDot, type StatusShape } from '@terjeballestad/bob';
+import { ArrowRight, Ban } from 'lucide-react';
 import type { Item, Plan, Task } from '../api';
 import { hasNews } from '../frame/work';
 import { COLUMN_NAME, isOpen, taskProgress, type Board } from '../model';
@@ -19,8 +23,11 @@ import { sentence } from './kinds';
 
 export const DEFAULT_STAGES = ['inbox', 'exploring', 'sdd', 'planned', 'done'];
 
+/** The marks of the two columns that Bob has no shape for. */
+export const STATE_ICON = { ready: ArrowRight, blocked: Ban } as const;
+
 export interface Status {
-  shape: StatusShape;
+  shape: StatusShape | keyof typeof STATE_ICON;
   progress?: number;
   label: string;
 }
@@ -38,7 +45,7 @@ export function stageStatus(stage: string | undefined, stages?: string[]): Statu
   return { shape: 'ring', progress: at < 0 ? 0 : at / open.length, label: sentence(s) };
 }
 
-const NO_NEWS: Status = { shape: 'ring', progress: 0.5, label: 'In progress, no news for a day' };
+const NO_NEWS: Status = { shape: 'ring', progress: 1, label: 'In progress, no news for a day' };
 
 /** A task's shape. It pulses only while there is news of it. A task that an ended plan left undone
  *  was dropped. */
@@ -50,8 +57,10 @@ export function taskStatus(p: Plan, t: Task): Status {
       return { shape: 'done', label: 'Done' };
     case undefined:
       return { shape: 'canceled', label: 'Dropped' };
+    case 'blocked':
+      return { shape: 'blocked', label: 'Blocked' };
     default:
-      return { shape: 'ring', progress: 0, label: 'Not started' };
+      return { shape: 'ready', label: 'Ready' };
   }
 }
 
@@ -64,9 +73,8 @@ function issueStatus(b: Board, i: Item): Status {
     return plan && task ? taskStatus(plan, task) : NO_NEWS;
   }
   const label = COLUMN_NAME[i.column!];
-  if (i.column === 'ready' || (i.column === 'blocked' && i.plan)) return { shape: 'ring', progress: 0.5, label };
-  if (i.column === 'exploring' || (i.column === 'blocked' && i.exploring)) return { shape: 'ring', progress: 0, label };
-  return { shape: 'dashed', label };
+  if (i.column === 'ready' || i.column === 'blocked') return { shape: i.column, label };
+  return i.column === 'exploring' ? { shape: 'ring', progress: 0, label } : { shape: 'dashed', label };
 }
 
 function planStatus(p: Plan, stages: string[]): Status {
@@ -97,8 +105,9 @@ export function recordStatus(b: Board, id: string): Status | null {
   return null;
 }
 
-/** A status as Bob's shape. With no status it holds the shape's 14px, so ids stay in line. */
+/** A status as Bob's shape, or its column's icon. With no status it holds the shape's 14px, so ids stay in line. */
 export function StatusMark({ status }: { status: Status | null }) {
   if (!status) return <span className="pm-status-none inline-block size-3.5" aria-hidden />;
+  if (status.shape === 'ready' || status.shape === 'blocked') return <Icon icon={STATE_ICON[status.shape]} label={status.label} className="pm-status text-muted" />;
   return <StatusDot shape={status.shape} progress={status.progress} label={status.label} className="pm-status" />;
 }

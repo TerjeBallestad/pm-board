@@ -8,7 +8,8 @@ export type BoardState =
   | { status: 'loading' }
   | { status: 'missing' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; board: Board; live: boolean };
+  /** `moved`: the slug this board has now. The page goes there; this one reads no more. */
+  | { status: 'ready'; board: Board; live: boolean; moved?: string };
 
 const LOADING: BoardState = { status: 'loading' };
 
@@ -20,9 +21,9 @@ const LISTS = Object.values(ENTITY_LIST);
 /** A read that may fail without failing the others: its value, or null. */
 const attempt = <T,>(read: Promise<T>): Promise<{ value: T } | null> => read.then((value) => ({ value }), () => null);
 
-/** The whole board. A board shows without /needs: its `needs` is null when that read fails. */
+/** The whole board, under the slug it has now. A board shows without /needs: its `needs` is null when that read fails. */
 async function loadBoard(slug: string, signal: AbortSignal): Promise<Board> {
-  const [config, items, designs, plans, sprints, needs] = await Promise.all([
+  const [{ config, slug: now }, items, designs, plans, sprints, needs] = await Promise.all([
     api.config(slug, signal),
     api.items(slug, signal),
     api.designs(slug, signal),
@@ -30,7 +31,7 @@ async function loadBoard(slug: string, signal: AbortSignal): Promise<Board> {
     api.sprints(slug, signal),
     attempt(api.needs(slug, signal)),
   ]);
-  return { slug, config, items, designs, plans, sprints, needs: needs?.value ?? null };
+  return { slug: now, config, items, designs, plans, sprints, needs: needs?.value ?? null };
 }
 
 /** Replace or remove one record in its list, keeping the list's order. */
@@ -172,6 +173,12 @@ function syncBoard(slug: string, streaming: boolean, show: (s: BoardState) => vo
       if (ctrl.signal.aborted) return false;
       // Without /needs, what was known stays.
       setState((s) => (s.status === 'ready' ? { ...s, board: { ...board, needs: board.needs ?? s.board.needs } } : { status: 'ready', board, live: false }));
+      if (board.slug !== slug) {
+        // Renamed. Events name the new slug, so nothing would tell this one of a change.
+        setState((s) => (s.status === 'ready' ? { ...s, live: false, moved: board.slug } : s));
+        stop();
+        return false;
+      }
       again = !board.needs;
       return !again;
     } catch (e) {
@@ -207,6 +214,8 @@ function syncBoard(slug: string, streaming: boolean, show: (s: BoardState) => vo
   /** Reads the facts again when the next live claim lapses. */
   const watchClaims = () => {
     clearTimeout(lapse);
+    // Stopped while it waited for a retry: a new timer would never be cleared.
+    if (ctrl.signal.aborted) return;
     const until = state.status === 'ready' ? state.board.items.flatMap((i) => (i.claimUntil ? [Date.parse(i.claimUntil)] : [])) : [];
     if (!until.length) return;
     const wait = Math.min(Math.max(Math.min(...until) - Date.now(), CLAIM_MIN_MS), CLAIM_MAX_MS);
@@ -338,7 +347,12 @@ export function useBoards(openSlug: string | null): Boards {
         setError(null);
         setList(next);
         const slugs = new Set(next.map((s) => s.slug));
-        for (const slug of [...syncs.keys()]) if (!slugs.has(slug) && slug !== openNow.current) drop(slug);
+        for (const [slug, sync] of [...syncs]) {
+          if (slugs.has(slug)) continue;
+          // The open board has another slug now, or none: read it again, and it says which.
+          if (slug === openNow.current) sync.all();
+          else drop(slug);
+        }
         addRest(next.map((s) => s.slug));
       } catch (e) {
         if (ctrl.signal.aborted) return;
@@ -399,11 +413,16 @@ export function useBoards(openSlug: string | null): Boards {
           syncs.forEach((s) => s.all());
           return void readList();
         }
+        const sync = board && syncs.get(board);
+        if (entity === 'board') {
+          // Made or renamed: its name is in its config too.
+          if (sync) sync.all();
+          return void readList();
+        }
         if (!board || !(entity in ENTITY_LIST)) return;
-        const sync = syncs.get(board);
         if (sync) sync.change({ entity: entity as Entity, id, gone: action === 'delete' || action === 'archive' });
-        // A board made or renamed after the list was read. (Before the first list, the board will load whole.)
-        else if (firstDone) void readList();
+        // A board that the list does not have yet. One in `rest` only waits for its turn, and loads whole.
+        else if (!rest.includes(board)) void readList();
       };
     };
     connect();

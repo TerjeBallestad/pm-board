@@ -202,7 +202,7 @@ test('a live claim shows as the live shape on its row', async ({ page }) => {
   try {
     await page.goto(`${B}/issues`);
     const row = page.locator('.pm-content .list-row', { hasText: 'SB-003' });
-    const status = row.locator('.pm-row-idstatus svg.status-shape');
+    const status = row.locator('.pm-row-idstatus .pm-status');
     // TASK-042: who holds the claim is a chip, while the claim is live.
     const claim = row.locator('.pm-row-chip[data-chip="claim"]');
     await expect(status).toHaveClass(/status-shape-live/);
@@ -226,8 +226,9 @@ test('a live claim shows as the live shape on its row', async ({ page }) => {
     // A claim older than the board's claimTtlHours (4) is no longer live.
     await sql(`UPDATE records SET assigned_at = now() - interval '5 hours' ${where}`);
     await page.reload();
-    await expect(status).not.toHaveClass(/status-shape-live/);
-    await expect(status).toHaveClass(/status-shape-(dashed|ring)/);
+    // SB-003 waits for SB-002, so it is blocked again, with that column's mark.
+    await expect(status).toHaveClass(/lucide-ban/);
+    await expect(status).toHaveAttribute('aria-label', 'Blocked');
     await expect(claim).toHaveCount(0);
     // claimTtlHours null: claims never expire, as in 0.x and the server.
     await sql("UPDATE boards SET config = jsonb_set(config, '{claimTtlHours}', 'null') WHERE slug = 'e2e'");

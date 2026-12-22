@@ -179,12 +179,13 @@ export interface Needs {
 
 export class NotFound extends Error {}
 
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+async function answer(path: string, signal?: AbortSignal): Promise<Response> {
   const res = await fetch(path, { signal, headers: { Accept: 'application/json' } });
   if (res.status === 404) throw new NotFound(path);
   if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
-  return res.json() as Promise<T>;
+  return res;
 }
+const get = async <T>(path: string, signal?: AbortSignal): Promise<T> => (await answer(path, signal)).json();
 
 type ListName = 'items' | 'designs' | 'plans' | 'sprints';
 /** The derived fields of each list (the server's BoardFacts.Decorate) that this client shows. */
@@ -199,7 +200,12 @@ const list = <T>(slug: string, name: string, signal?: AbortSignal) => get<T[]>(`
 
 export const api = {
   boards: (signal?: AbortSignal) => get<BoardSummary[]>('/api/boards', signal),
-  config: (slug: string, signal?: AbortSignal) => get<BoardConfig>(`/api/boards/${slug}/config`, signal),
+  /** The config, and the board's slug as it is now: an old slug still answers, and the server names
+   *  the new one in a header (DD-035). */
+  config: async (slug: string, signal?: AbortSignal): Promise<{ config: BoardConfig; slug: string }> => {
+    const res = await answer(`/api/boards/${slug}/config`, signal);
+    return { config: await res.json(), slug: res.headers.get('X-Pm-Board') ?? slug };
+  },
   items: (slug: string, signal?: AbortSignal) => list<Item>(slug, 'items', signal),
   archived: (slug: string, signal?: AbortSignal) => list<Item>(slug, 'items/archived', signal),
   designs: (slug: string, signal?: AbortSignal) => list<Design>(slug, 'designs', signal),
