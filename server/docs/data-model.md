@@ -208,13 +208,28 @@ the facts; triage holds the rules (cli/triage/TRIAGE.md).
   false and null are not stored. So the 0.x read shapes, the export and the import keep working
   with no change for records.
 - **States are derived, never stored** (`Boards/States.cs`). An item is `archived` (archived_at),
-  `done` (stage done), `active` (linked to an open task of an open plan) or `backlog`. Active
+  `done` (stage done or closed), `active` (linked to an open task of an open plan) or `backlog`. Active
   reads `taskId` first. For data from before the link it also takes an open task whose title,
-  description, steps or verification names the item's key, or an open plan in `related`. The
-  dashboard's `activePlanOf` (client/src/model.ts) answers the same way, `taskId` first. A plan
-  is open unless its stage is done or closed; a task, unless its status is done. Exploring is the flag, or the exploring stage of older data. An item needs
-  you while a question on it is open, or while it is urgent (priority urgent or critical) and open.
-  Reads add these fields only when asked (`?derived=true`).
+  description, steps or verification names the item's key, or an open plan in `related`. Exploring
+  is the flag, or the exploring stage of older data; a `grill` or `probe` label alone does not make
+  an item exploring. An item needs you while a question on it is open, or while it is urgent
+  (priority urgent or critical), open, and not a decision or a term.
+- **Closed is not open, anywhere (DD-044).** `BoardFacts.IsOpen` is the one rule: an item, design or
+  plan is open unless it is archived or its stage is done or closed. A task is open unless its
+  status is done. A project is open until its status is completed, so a planned one is open. The
+  frontier uses the rule too: 0.x put a closed item on it and let a closed blocker block.
+- **The dashboard shows these facts and has no rules of its own (DD-044).** Reads add them only when
+  asked (`?derived=true`), so a plain read keeps the 0.x shape. Every item, design, plan and project
+  gets `open`. An item gets `state`, `plan`, `exploring`, `needsYou`, `questions` and `group`: the
+  first that holds of urgent, active, exploring and backlog, for an open issue only. The group
+  `backlog` is smaller than the state `backlog`, which is what the cap counts: an urgent or an
+  exploring issue in no plan has the state and not the group. A change to one record can change
+  another's facts, and the event names only the record that changed, so the dashboard reads every
+  derived field of the board again after each event (`&fields=id,open,...`).
+- **A project has one progress number (DD-044, point 8):** `progress: {done, total, of}` on a
+  derived read of `sprints`. It is done over total of the tasks in the project's plans (`of: tasks`).
+  A closed plan counts for nothing, its done tasks too. A project whose plans give no task to count
+  has its issues in place of them (`of: issues`), and there a closed issue counts as done.
 - **The backlog** counts items in the backlog state, of a type that expires: decisions and terms
   (types with `sweep: false`) are never backlog work. The cap is 30. The server reports the count
   and how far over it is; triage keeps it.

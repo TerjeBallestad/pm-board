@@ -390,6 +390,150 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         Assert.Equal(["SB-003"], Ids((await Get($"/api/boards/{slug}/items?label=Debt")).Body));
     }
 
+    // --- one set of rules (DD-044, point 7) ---
+
+    [Fact]
+    public async Task A_closed_item_is_resolved_everywhere()
+    {
+        var old = Ago(TimeSpan.FromDays(40));
+        var slug = await Board(
+            $$"""
+            ,
+            { "id": "SB-006", "type": "issue", "title": "Closed long ago", "stage": "closed", "updatedAt": "{{old}}" },
+            { "id": "SB-007", "type": "issue", "title": "Closed, named by a task", "stage": "closed", "taskId": "TASK-001", "updatedAt": "{{old}}" },
+            { "id": "SB-008", "type": "issue", "title": "Waits on a closed one", "stage": "inbox", "blockedBy": ["SB-006"], "updatedAt": "{{Ago(TimeSpan.FromDays(1))}}" }
+            """
+        );
+        var closed = (await Get($"/api/boards/{slug}/items/SB-007?derived=true")).Body!.AsObject();
+        Assert.Equal(("done", false), ((string)closed["state"]!, (bool)closed["open"]!));
+        Assert.False(closed.ContainsKey("plan") || closed.ContainsKey("group"));
+        Assert.Equal(["SB-004", "SB-006", "SB-007"], Ids((await Get($"/api/boards/{slug}/items?state=done")).Body));
+        // The backlog: SB-001, SB-003 and SB-008, on both reads that count it.
+        Assert.Equal(3, (int)(await Get($"/api/boards/{slug}/needs")).Body!["backlog"]!["count"]!);
+        var triage = (await Get($"/api/boards/{slug}/triage")).Body!;
+        Assert.Equal(3, (int)triage["backlog"]!["count"]!);
+        Assert.Equal(["SB-001", "SB-002", "SB-003", "SB-008"], Ids(triage["open"]));
+        // The frontier: a closed item is not on it, and holds no other item back.
+        var frontier = Ids((await Get($"/api/boards/{slug}/items?frontier=true")).Body);
+        Assert.Contains("SB-008", frontier);
+        Assert.DoesNotContain("SB-006", frontier);
+        // The expiry takes open items only, and next up holds open items only.
+        Assert.Empty((await Post($"/api/boards/{slug}/items/expire", new { dryRun = true })).Body!["items"]!.AsArray());
+        var pick = await Post($"/api/boards/{slug}/triage", new { nextUp = new[] { new { id = "SB-006", reason = "r" } } });
+        Assert.Contains("SB-006 is not an open item", (string)pick.Body!["error"]!);
+    }
+
+    [Fact]
+    public async Task An_urgent_decision_needs_nobody_unless_there_is_a_question_on_it()
+    {
+        var slug = await Board(""", { "id": "DD-002", "type": "decision", "title": "Urgent once", "stage": "inbox", "priority": "urgent" }""");
+        Assert.Empty((await Get($"/api/boards/{slug}/needs")).Body!["urgent"]!.AsArray());
+        var dd = (await Get($"/api/boards/{slug}/items/DD-002?derived=true")).Body!.AsObject();
+        Assert.False((bool)dd["needsYou"]!);
+        Assert.False(dd.ContainsKey("group"));
+        await Post($"/api/boards/{slug}/questions", new { on = "DD-002", text = "Still true?" });
+        Assert.True((bool)(await Get($"/api/boards/{slug}/items/DD-002?derived=true")).Body!["needsYou"]!);
+        Assert.Empty((await Get($"/api/boards/{slug}/needs")).Body!["urgent"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task Every_open_issue_is_in_one_group_and_the_first_that_holds_wins()
+    {
+        var slug = await Board(
+            """
+            ,
+            { "id": "SB-006", "type": "issue", "title": "Urgent, in a plan", "stage": "inbox", "priority": "critical", "taskId": "TASK-001" },
+            { "id": "SB-007", "type": "issue", "title": "Exploring, in a plan", "stage": "inbox", "exploring": true, "taskId": "TASK-001" },
+            { "id": "SB-008", "type": "issue", "title": "Exploring", "stage": "inbox", "exploring": true },
+            { "id": "SB-009", "type": "issue", "title": "A label does not make it exploring", "stage": "inbox", "labels": ["grill"] },
+            { "id": "SB-00", "type": "issue", "title": "Its key is inside SB-002, which a task names", "stage": "inbox" },
+            { "id": "SB-010", "type": "issue", "title": "Urgent and done", "stage": "done", "priority": "urgent" }
+            """
+        );
+        var items = (await Get($"/api/boards/{slug}/items?derived=true")).Body!.AsArray();
+        var groups = items.ToDictionary(x => (string)x!["id"]!, x => (string?)x!["group"]);
+        Assert.Equal(
+            new Dictionary<string, string?>
+            {
+                ["SB-001"] = "backlog", ["SB-002"] = "active", ["SB-003"] = "backlog", ["SB-004"] = null, ["DD-001"] = null,
+                ["SB-006"] = "urgent", ["SB-007"] = "active", ["SB-008"] = "exploring", ["SB-009"] = "backlog", ["SB-00"] = "backlog", ["SB-010"] = null,
+            },
+            groups
+        );
+        // The same board through /needs: urgent, and the backlog that the state counts.
+        var needs = (await Get($"/api/boards/{slug}/needs")).Body!;
+        Assert.Equal(groups.Where(g => g.Value == "urgent").Select(g => g.Key), Ids(needs["urgent"]));
+        Assert.Equal(items.Count(x => (string)x!["state"]! == "backlog" && x["group"] is not null), (int)needs["backlog"]!["count"]!);
+        // A closed plan links nothing: its issues go back to the backlog.
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-001", new { stage = "closed" });
+        var back = (await Get($"/api/boards/{slug}/items/SB-002?derived=true")).Body!.AsObject();
+        Assert.Equal(("backlog", "backlog", false), ((string)back["state"]!, (string)back["group"]!, back.ContainsKey("plan")));
+    }
+
+    [Fact]
+    public async Task Plans_designs_and_projects_say_if_they_are_open_only_when_asked()
+    {
+        var slug = await Board();
+        await Post($"/api/boards/{slug}/designs", new { title = "Open design" });
+        await Post($"/api/boards/{slug}/designs", new { title = "Closed design" });
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/designs/SDD-002", new { stage = "closed" });
+        await Post($"/api/boards/{slug}/sprints", new { name = "Later" });
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/sprints/SPRINT-002", new { status = "planned" });
+        await Post($"/api/boards/{slug}/sprints", new { name = "Over" });
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/sprints/SPRINT-003", new { status = "completed" });
+
+        async Task Open(string list, params List<bool> expected) =>
+            Assert.Equal(expected, (await Get($"/api/boards/{slug}/{list}?derived=true&fields=id,open")).Body!.AsArray().Select(x => (bool)x!["open"]!).ToList());
+        await Open("plans", true, false); // PLAN-002 is done
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-001", new { stage = "closed" });
+        await Open("plans", false, false);
+        await Open("designs", true, false);
+        // A planned project has not been completed: it is open.
+        await Open("sprints", true, true, false);
+
+        foreach (var one in new[] { "plans/PLAN-001", "designs/SDD-001", "sprints/SPRINT-001", "items/SB-001" })
+        {
+            Assert.True((await Get($"/api/boards/{slug}/{one}?derived=true")).Body!.AsObject().ContainsKey("open"));
+            var plain = (await Get($"/api/boards/{slug}/{one}")).Body!.AsObject();
+            Assert.False(plain.ContainsKey("open") || plain.ContainsKey("progress") || plain.ContainsKey("group"));
+        }
+    }
+
+    [Fact]
+    public async Task A_projects_progress_is_its_plans_tasks_or_its_issues_when_no_plan_counts()
+    {
+        // The board's own plans are in no project. Every issue here is new.
+        var slug = await Board(
+            """
+            ,
+            { "id": "SB-006", "type": "issue", "title": "Done", "stage": "done", "sprintId": "SPRINT-001" },
+            { "id": "SB-007", "type": "issue", "title": "Closed", "stage": "closed", "sprintId": "SPRINT-001" },
+            { "id": "SB-008", "type": "issue", "title": "Open", "stage": "inbox", "sprintId": "SPRINT-001" },
+            { "id": "DD-002", "type": "decision", "title": "Not work", "stage": "inbox", "sprintId": "SPRINT-001" }
+            """
+        );
+        async Task<(int, int, string)> Progress()
+        {
+            var one = (await Get($"/api/boards/{slug}/sprints/SPRINT-001?derived=true")).Body!["progress"]!;
+            var listed = (await Get($"/api/boards/{slug}/sprints?derived=true")).Body!.AsArray().Single()!["progress"]!;
+            Assert.Equal(one.ToJsonString(), listed.ToJsonString());
+            return ((int)one["done"]!, (int)one["total"]!, (string)one["of"]!);
+        }
+        Assert.Equal((2, 3, "issues"), await Progress());
+
+        // PLAN-001: one of two tasks done. PLAN-002 is done, with its one task still pending: a done
+        // plan's tasks count as they are.
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-001", new { sprintId = "SPRINT-001" });
+        Assert.Equal((1, 2, "tasks"), await Progress());
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-002", new { sprintId = "SPRINT-001" });
+        Assert.Equal((1, 3, "tasks"), await Progress());
+        // A closed plan leaves the count, its done task too; with no other plan the issues count.
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-001", new { stage = "closed" });
+        Assert.Equal((0, 1, "tasks"), await Progress());
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-002", new { stage = "closed" });
+        Assert.Equal((2, 3, "issues"), await Progress());
+    }
+
     // --- expiry ---
 
     [Fact]

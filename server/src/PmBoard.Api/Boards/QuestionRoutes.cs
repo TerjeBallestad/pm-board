@@ -113,17 +113,16 @@ public static partial class QuestionRoutes
         if (await ReadRoutes.Board(db, slug) is not { } board) return ReadRoutes.NotFound();
         var facts = await BoardFacts.Load(db, board);
         var open = await db.Questions.AsNoTracking().Where(x => x.BoardId == board.Id && x.AnsweredAt == null).OrderBy(x => x.CreatedAt).ThenBy(x => x.Key).ToListAsync();
-        var live = (await ReadRoutes.Live(db, board, RecordKind.Item).Where(r => r.Stage != "done").ToListAsync())
+        var live = (await ReadRoutes.Live(db, board, RecordKind.Item).ToListAsync())
+            .Where(BoardFacts.IsOpen)
             .OrderBy(r => r.Key, StringComparer.Ordinal)
             .ToList();
         return Results.Json(
             new JsonObject
             {
                 ["questions"] = await Shaped(db, open),
-                // The rule of BoardFacts.NeedsYou: urgent and still open (backlog or active). A closed
-                // item is resolved, as a done one is, though State reads only "done".
                 ["urgent"] = new JsonArray(
-                    live.Where(r => r.Stage != "closed" && BoardFacts.Urgent(r) && facts.State(r) is ItemState.Backlog or ItemState.Active)
+                    live.Where(facts.UrgentWork)
                         .Select(r => (JsonNode)TriageRoutes.Compact(r, facts))
                         .ToArray()
                 ),

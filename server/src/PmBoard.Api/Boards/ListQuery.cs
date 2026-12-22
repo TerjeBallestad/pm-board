@@ -54,11 +54,7 @@ public sealed record ListQuery(bool Sort, int? Limit, string[]? Fields, IResult?
             res.Headers[TotalHeader] = rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (rows.Count > n) rows = rows[^n..];
         }
-        var shaped = await ReadRoutes.Shape(db, rows);
-        if (derived is not null)
-        {
-            for (var i = 0; i < rows.Count; i++) derived.Decorate(shaped[i]!.AsObject(), rows[i]);
-        }
+        var shaped = await ReadRoutes.Shape(db, rows, derived);
         if (Fields is { } keys)
         {
             foreach (var o in shaped.Select(x => x!.AsObject()))

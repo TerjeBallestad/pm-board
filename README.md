@@ -171,10 +171,12 @@ and never writes into a folder that exists.
   - `questions` (POST `{on, text}`); GET lists the open ones (`all=true`, `on=KEY`);
     `questions/{key}`; `questions/{key}/answer` (POST `{text}`), where the key may be a record's
     with one open question.
-  - `needs`: open questions, urgent open items, next up, the backlog and the heap's size.
-  - `items` and `items/{id}` take `derived=true` (adds `state`, `plan`, `exploring`, `needsYou`,
-    `questions`), `state=backlog|active|done` and `label=x`. Item POST and PATCH take `labels`,
-    `exploring` and `taskId`.
+  - `needs`: open questions, urgent open items (no decisions or terms), next up, the backlog and the heap's size.
+  - `items`, `designs`, `plans` and `sprints`, as lists and one by one, take `derived=true`: the
+    server's facts (DD-044). All get `open`; items also `state`, `group`, `plan`, `exploring`,
+    `needsYou` and `questions`; sprints also `progress: {done, total, of}`. `items` takes
+    `state=backlog|active|done` and `label=x`. Item POST and PATCH take `labels`, `exploring` and
+    `taskId`.
 - `/api/boards/{slug}/plans/{id}/next-task` and `/plans/{id}/context`: 0.x's two plan reads.
 - `/api/boards/{slug}/tasks/{key}`: one task as it is inside its plan, with `planId`, for
   `pm get TASK-NNN` (DD-026). 0.x had no such route.

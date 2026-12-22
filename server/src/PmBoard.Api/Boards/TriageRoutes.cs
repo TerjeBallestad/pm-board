@@ -301,7 +301,7 @@ public static class TriageRoutes
                     : await w.Db.Captures.Where(c => c.BoardId == w.Board.Id && c.Key == id).Select(c => c.TargetKey).SingleOrDefaultAsync() ?? id;
             }
             var item = await w.Lock(RecordKind.Item, id);
-            if (item is null || item.Stage == "done") return (null, Write.Error(400, $"nextUp[{i}]: {id} is not an open item on this board"));
+            if (item is null || !BoardFacts.IsOpen(item)) return (null, Write.Error(400, $"nextUp[{i}]: {id} is not an open item on this board"));
             if (chosen.Any(x => x.Item.Key == item.Key)) return (null, Write.Error(400, $"nextUp[{i}]: {id} is in the list twice"));
             chosen.Add((item, Js.Text(p["reason"])!));
         }
@@ -339,8 +339,8 @@ public static class TriageRoutes
         if (await ReadRoutes.Board(db, slug) is not { } board) return ReadRoutes.NotFound();
         var facts = await BoardFacts.Load(db, board);
         var heap = await db.Captures.AsNoTracking().Where(c => c.BoardId == board.Id && c.ResolvedAt == null).OrderBy(c => c.CreatedAt).ThenBy(c => c.Key).ToListAsync();
-        var live = (await ReadRoutes.Live(db, board, RecordKind.Item).Where(r => r.Stage != "done").ToListAsync())
-            .Where(r => !facts.IsPermanent(r))
+        var live = (await ReadRoutes.Live(db, board, RecordKind.Item).ToListAsync())
+            .Where(r => BoardFacts.IsOpen(r) && !facts.IsPermanent(r))
             .OrderBy(r => r.Key, StringComparer.Ordinal)
             .ToList();
         var since = DateTimeOffset.UtcNow.AddDays(-RecentArchiveDays);
@@ -370,7 +370,7 @@ public static class TriageRoutes
         if (r.Priority is not null) o["priority"] = r.Priority;
         if (f.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array) o["labels"] = JsonNode.Parse(labels.GetRawText());
         if (BoardFacts.Exploring(r)) o["exploring"] = true;
-        if (facts.ActivePlan(r) is { } plan && r.ArchivedAt is null) o["plan"] = plan;
+        if (BoardFacts.IsOpen(r) && facts.ActivePlan(r) is { } plan) o["plan"] = plan;
         if ((r.UpdatedAt ?? r.CreatedAt) is { } at) o["updatedAt"] = V0Json.Time(at);
         if (r.ArchivedAt is { } gone) o["archivedAt"] = V0Json.Time(gone);
         return o;
@@ -381,7 +381,7 @@ public static class TriageRoutes
     public static JsonArray NextUp(IEnumerable<Record> items) =>
         new(
             items
-                .Where(r => r.ArchivedAt is null && r.Stage is not ("done" or "closed"))
+                .Where(BoardFacts.IsOpen)
                 .Select(r => (r, n: r.Fields.RootElement.TryGetProperty("nextUp", out var n) ? n : default))
                 .Where(x => x.n.ValueKind == JsonValueKind.Object)
                 .OrderBy(x => x.r.Key, StringComparer.Ordinal)

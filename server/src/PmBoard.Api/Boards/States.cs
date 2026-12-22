@@ -21,8 +21,26 @@ public static class ItemState
 }
 
 /// <summary>
-/// What the derived states of a board's items need, read once: the open plans, their open tasks and
-/// the keys those tasks name, the open questions, and the types that never expire. A capture is
+/// The group an open issue stands in on a list, the first that holds: urgent, active, exploring,
+/// backlog. Every open issue is in exactly one, so a list shows it once. Urgent and exploring issues
+/// in no plan still count toward the backlog's cap (their state is backlog).
+/// </summary>
+public static class IssueGroup
+{
+    public const string Urgent = "urgent";
+    public const string Active = "active";
+    public const string Exploring = "exploring";
+    public const string Backlog = "backlog";
+}
+
+/// <summary>A project's one progress number (DD-044, point 8). <c>Of</c> says what it counts: tasks or issues.</summary>
+public sealed record ProjectProgress(int Done, int Total, string Of);
+
+/// <summary>
+/// What the derived states of a board's records need, read once: the open plans, their open tasks and
+/// the keys those tasks name, the open questions, and the types that never expire. The rules here are
+/// the only ones (DD-044, point 7): /needs, /triage, the expiry, the frontier and the derived reads
+/// use them, and the dashboard shows what those reads say. A capture is
 /// "captured" until triage resolves it; captures are not items, so they have no state here.
 /// </summary>
 public sealed partial class BoardFacts
@@ -40,13 +58,16 @@ public sealed partial class BoardFacts
     private readonly Dictionary<string, string> _named = new(StringComparer.Ordinal);
     private readonly HashSet<string> _openPlans = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, List<string>> _questions = [];
+    private Dictionary<string, ProjectProgress> _progress = [];
 
     /// <summary>Types with sweep: false (decisions and terms): they never expire and are not backlog work.</summary>
     public HashSet<string> Permanent { get; private init; } = [];
 
-    public static async Task<BoardFacts> Load(BoardDb db, Board board)
+    /// <summary>Loads the facts. <paramref name="projects"/> adds each project's progress, which reads every task and issue in a project.</summary>
+    public static async Task<BoardFacts> Load(BoardDb db, Board board, bool projects = false)
     {
         var facts = new BoardFacts { Permanent = new BoardConfig(board).NonSweep() };
+        // IsOpen, as SQL can run it.
         var plans = await ReadRoutes.Live(db, board, RecordKind.Plan).Where(p => p.Stage != "done" && p.Stage != "closed").ToListAsync();
         var planIds = plans.Select(p => p.Id).ToList();
         var planKey = plans.ToDictionary(p => p.Id, p => p.Key);
@@ -68,13 +89,50 @@ public sealed partial class BoardFacts
             if (!facts._questions.TryGetValue(q.RecordId, out var keys)) facts._questions[q.RecordId] = keys = [];
             keys.Add(q.Key);
         }
+        if (projects) facts._progress = await Progress(db, board, facts);
         return facts;
     }
 
     /// <summary>
+    /// Each project's progress: done over total of the tasks in its plans. A closed plan counts for
+    /// nothing: it was given up, so its tasks are neither work done for the project nor work left. A
+    /// project whose plans give no task to count (it has none, or only closed or empty ones) counts
+    /// its issues, done or closed over all.
+    /// </summary>
+    private static async Task<Dictionary<string, ProjectProgress>> Progress(BoardDb db, Board board, BoardFacts facts)
+    {
+        var plans = await ReadRoutes.Live(db, board, RecordKind.Plan)
+            .Where(p => p.SprintKey != null && p.Stage != "closed")
+            .Select(p => new { p.Id, p.SprintKey })
+            .ToDictionaryAsync(p => p.Id, p => p.SprintKey!);
+        var tasks = await db.Records.AsNoTracking()
+            .Where(t => t.Kind == RecordKind.Task && t.ParentId != null && plans.Keys.Contains(t.ParentId.Value))
+            .Select(t => new { Plan = t.ParentId!.Value, t.Status })
+            .ToListAsync();
+        var issues = (await ReadRoutes.Live(db, board, RecordKind.Item).Where(i => i.SprintKey != null).ToListAsync())
+            .Where(i => !facts.IsPermanent(i));
+        var progress = issues.GroupBy(i => i.SprintKey!)
+            .ToDictionary(g => g.Key, g => new ProjectProgress(g.Count(i => !IsOpen(i)), g.Count(), "issues"));
+        foreach (var g in tasks.GroupBy(t => plans[t.Plan]))
+        {
+            progress[g.Key] = new ProjectProgress(g.Count(t => t.Status == "done"), g.Count(), "tasks");
+        }
+        return progress;
+    }
+
+    /// <summary>
+    /// Open: not archived and not resolved. Closed is resolved, as done is: a closed record was given
+    /// up, not finished, but it waits for nobody. A project (a sprint) has a status in place of a
+    /// stage, and is open until it is completed.
+    /// </summary>
+    public static bool IsOpen(Record r) =>
+        r.ArchivedAt is null
+        && (r.Kind == RecordKind.Sprint ? r.Status is not ("completed" or "done" or "closed") : r.Stage is not ("done" or "closed"));
+
+    /// <summary>
     /// The open plan an item works under, or null. First the item's own link (fields.taskId) to an
     /// open task; then, for data from before the link, an open task whose text names the item's key,
-    /// or an open plan in the item's related (the client's activePlanOf).
+    /// or an open plan in the item's related.
     /// </summary>
     public string? ActivePlan(Record item)
     {
@@ -97,7 +155,7 @@ public sealed partial class BoardFacts
 
     public string State(Record item) =>
         item.ArchivedAt is not null ? ItemState.Archived
-        : item.Stage == "done" ? ItemState.Done
+        : !IsOpen(item) ? ItemState.Done
         : ActivePlan(item) is not null ? ItemState.Active
         : ItemState.Backlog;
 
@@ -112,7 +170,18 @@ public sealed partial class BoardFacts
 
     /// <summary>Waits for Terje: an open question on it, or an urgent item that is still open.</summary>
     public bool NeedsYou(Record item) =>
-        OpenQuestions(item).Count > 0 || (Urgent(item) && State(item) is ItemState.Backlog or ItemState.Active);
+        OpenQuestions(item).Count > 0 || UrgentWork(item);
+
+    /// <summary>Urgent, open, and work: a decision or a term is never urgent, whatever its priority says (CAP-016).</summary>
+    public bool UrgentWork(Record item) => Urgent(item) && IsOpen(item) && !IsPermanent(item);
+
+    /// <summary>The group an open issue stands in (IssueGroup), or null: resolved, archived, a decision or a term.</summary>
+    public string? Group(Record item) =>
+        !IsOpen(item) || IsPermanent(item) ? null
+        : Urgent(item) ? IssueGroup.Urgent
+        : ActivePlan(item) is not null ? IssueGroup.Active
+        : Exploring(item) ? IssueGroup.Exploring
+        : IssueGroup.Backlog;
 
     /// <summary>Counts toward the backlog: open, in no plan, and of a type that expires.</summary>
     public bool InBacklog(Record item) => State(item) == ItemState.Backlog && !IsPermanent(item);
@@ -135,11 +204,22 @@ public sealed partial class BoardFacts
         && (item.UpdatedAt ?? item.CreatedAt) is { } touched
         && now - touched > TimeSpan.FromDays(Exploring(item) ? Math.Max(days, ExploringExpiryDays) : days);
 
-    /// <summary>The derived fields a read adds with ?derived=true: state, plan, exploring, needsYou, questions.</summary>
+    /// <summary>
+    /// The derived fields a read adds with ?derived=true. Every record: open. An item: state, group,
+    /// plan, exploring, needsYou and questions. A project: progress, when the facts were loaded with it.
+    /// </summary>
     public void Decorate(JsonObject o, Record item)
     {
+        o["open"] = IsOpen(item);
+        if (item.Kind == RecordKind.Sprint)
+        {
+            var p = _progress.GetValueOrDefault(item.Key) ?? new ProjectProgress(0, 0, "issues");
+            o["progress"] = new JsonObject { ["done"] = p.Done, ["total"] = p.Total, ["of"] = p.Of };
+        }
+        if (item.Kind != RecordKind.Item) return;
         o["state"] = State(item);
-        if (ActivePlan(item) is { } plan && item.ArchivedAt is null && item.Stage != "done") o["plan"] = plan;
+        if (Group(item) is { } group) o["group"] = group;
+        if (IsOpen(item) && ActivePlan(item) is { } plan) o["plan"] = plan;
         o["exploring"] = Exploring(item);
         o["needsYou"] = NeedsYou(item);
         var questions = OpenQuestions(item);
@@ -162,8 +242,8 @@ public sealed partial class BoardFacts
     }
 
     /// <summary>
-    /// Whole keys only: "SB-123" names SB-123, not SB-12. ECMAScript, so \b and \d match as in the
-    /// client's activePlanOf: ASCII word characters and digits only.
+    /// Whole keys only: "SB-123" names SB-123, not SB-12. ECMAScript, so \b and \d match
+    /// ASCII word characters and digits only.
     /// </summary>
     [GeneratedRegex(@"\b[A-Z]+-\d+\b", RegexOptions.ECMAScript)]
     private static partial Regex KeyPattern();

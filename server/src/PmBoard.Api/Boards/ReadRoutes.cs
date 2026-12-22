@@ -50,7 +50,7 @@ public static class ReadRoutes
                 }
                 if (label is not null) items = items.Where(r => HasLabel(r, label)).ToList();
                 // DD-043's derived states: added only when asked, so the 0.x shape stays as it was.
-                BoardFacts? facts = derived == "true" || state is not null ? await BoardFacts.Load(db, p) : null;
+                var facts = derived == "true" || state is not null ? await BoardFacts.Load(db, p) : null;
                 if (state is not null) items = items.Where(r => facts!.State(r) == state).ToList();
                 return await lq.Answer(db, res, items, derived == "true" ? facts : null);
             }
@@ -64,67 +64,59 @@ public static class ReadRoutes
                 var q = db.Records.Where(r => r.BoardId == p.Id && r.Kind == RecordKind.Item && r.ArchivedAt != null);
                 if (type is not null) q = q.Where(r => r.Type == type);
                 var rows = await q.OrderBy(r => r.Key).ToListAsync();
-                return Results.Json(await Decorated(db, p, rows, derived == "true"));
+                return Results.Json(await Shape(db, rows, await Facts(db, p, RecordKind.Item, derived)));
             }
         );
 
-        g.MapGet(
-            "/items/{key}",
-            async (string slug, string key, BoardDb db, string? derived) =>
-            {
-                if (derived != "true") return await One(db, slug, RecordKind.Item, key);
-                if (await Board(db, slug) is not { } p) return NotFound();
-                var r = await Live(db, p, RecordKind.Item).SingleOrDefaultAsync(x => x.Key == key);
-                return r is null ? NotFound() : Results.Json((await Decorated(db, p, [r], true))[0]);
-            }
-        );
+        g.MapGet("/items/{key}", (string slug, string key, BoardDb db, string? derived) => One(db, slug, RecordKind.Item, key, derived));
 
         g.MapGet(
             "/designs",
-            async (string slug, BoardDb db, HttpResponse res, string? sprintId, string? sort, string? limit, string? fields) =>
+            async (string slug, BoardDb db, HttpResponse res, string? sprintId, string? sort, string? limit, string? fields, string? derived) =>
             {
                 var lq = ListQuery.Parse(sort, limit, fields);
                 if (lq.Refusal is { } refused) return refused;
                 if (await Board(db, slug) is not { } p) return NotFound();
                 var q = Live(db, p, RecordKind.Design);
                 if (sprintId is not null) q = q.Where(r => r.SprintKey == sprintId);
-                return await lq.Answer(db, res, await q.OrderBy(r => r.Key).ToListAsync());
+                return await lq.Answer(db, res, await q.OrderBy(r => r.Key).ToListAsync(), await Facts(db, p, RecordKind.Design, derived));
             }
         );
-        g.MapGet("/designs/{key}", (string slug, string key, BoardDb db) => One(db, slug, RecordKind.Design, key));
+        g.MapGet("/designs/{key}", (string slug, string key, BoardDb db, string? derived) => One(db, slug, RecordKind.Design, key, derived));
 
         g.MapGet(
             "/plans",
-            async (string slug, BoardDb db, HttpResponse res, string? sprintId, string? sort, string? limit, string? fields) =>
+            async (string slug, BoardDb db, HttpResponse res, string? sprintId, string? sort, string? limit, string? fields, string? derived) =>
             {
                 var lq = ListQuery.Parse(sort, limit, fields);
                 if (lq.Refusal is { } refused) return refused;
                 if (await Board(db, slug) is not { } p) return NotFound();
                 var q = Live(db, p, RecordKind.Plan);
                 if (sprintId is not null) q = q.Where(r => r.SprintKey == sprintId);
-                return await lq.Answer(db, res, await q.OrderBy(r => r.Key).ToListAsync());
+                return await lq.Answer(db, res, await q.OrderBy(r => r.Key).ToListAsync(), await Facts(db, p, RecordKind.Plan, derived));
             }
         );
-        g.MapGet("/plans/{key}", (string slug, string key, BoardDb db) => One(db, slug, RecordKind.Plan, key));
+        g.MapGet("/plans/{key}", (string slug, string key, BoardDb db, string? derived) => One(db, slug, RecordKind.Plan, key, derived));
 
         g.MapGet(
             "/sprints",
-            async (string slug, BoardDb db, HttpResponse res, string? sort, string? limit, string? fields) =>
+            async (string slug, BoardDb db, HttpResponse res, string? sort, string? limit, string? fields, string? derived) =>
             {
                 var lq = ListQuery.Parse(sort, limit, fields);
                 if (lq.Refusal is { } refused) return refused;
                 if (await Board(db, slug) is not { } p) return NotFound();
-                return await lq.Answer(db, res, await Live(db, p, RecordKind.Sprint).OrderBy(r => r.Key).ToListAsync());
+                return await lq.Answer(db, res, await Live(db, p, RecordKind.Sprint).OrderBy(r => r.Key).ToListAsync(), await Facts(db, p, RecordKind.Sprint, derived));
             }
         );
         g.MapGet(
             "/sprints/{key}",
-            async (string slug, string key, BoardDb db) =>
+            async (string slug, string key, BoardDb db, string? derived) =>
             {
                 if (await Board(db, slug) is not { } p) return NotFound();
                 var sprint = await Live(db, p, RecordKind.Sprint).SingleOrDefaultAsync(r => r.Key == key);
                 if (sprint is null) return NotFound();
                 var o = (await Shape(db, [sprint]))[0]!.AsObject();
+                (await Facts(db, p, RecordKind.Sprint, derived))?.Decorate(o, sprint);
                 foreach (var (name, kind) in new[] { ("items", RecordKind.Item), ("designs", RecordKind.Design), ("plans", RecordKind.Plan) })
                 {
                     var rs = await Live(db, p, kind).Where(r => r.SprintKey == key).OrderBy(r => r.Key).ToListAsync();
@@ -167,15 +159,12 @@ public static class ReadRoutes
         g.MapGlossaryRoutes();
     }
 
-    /// <summary>The 0.x JSON for each item, with the derived fields when asked (BoardFacts.Decorate).</summary>
-    private static async Task<JsonArray> Decorated(BoardDb db, Board p, List<Record> rows, bool derived)
-    {
-        var shaped = await Shape(db, rows);
-        if (!derived) return shaped;
-        var facts = await BoardFacts.Load(db, p);
-        for (var i = 0; i < rows.Count; i++) facts.Decorate(shaped[i]!.AsObject(), rows[i]);
-        return shaped;
-    }
+    /// <summary>
+    /// The facts a read of one kind needs for ?derived=true, or null: without the flag a read keeps
+    /// the 0.x shape. Only projects need the progress.
+    /// </summary>
+    private static async Task<BoardFacts?> Facts(BoardDb db, Board p, string kind, string? derived) =>
+        derived == "true" ? await BoardFacts.Load(db, p, projects: kind == RecordKind.Sprint) : null;
 
     private static bool HasLabel(Record r, string label) =>
         r.Fields.RootElement.TryGetProperty("labels", out var a) && a.ValueKind == JsonValueKind.Array
@@ -189,15 +178,15 @@ public static class ReadRoutes
     internal static IQueryable<Record> Live(BoardDb db, Board p, string kind) =>
         db.Records.AsNoTracking().Where(r => r.BoardId == p.Id && r.Kind == kind && r.ArchivedAt == null);
 
-    private static async Task<IResult> One(BoardDb db, string slug, string kind, string key)
+    private static async Task<IResult> One(BoardDb db, string slug, string kind, string key, string? derived = null)
     {
         if (await Board(db, slug) is not { } p) return NotFound();
         var r = await Live(db, p, kind).SingleOrDefaultAsync(x => x.Key == key);
-        return r is null ? NotFound() : Results.Json((await Shape(db, [r]))[0]);
+        return r is null ? NotFound() : Results.Json((await Shape(db, [r], await Facts(db, p, kind, derived)))[0]);
     }
 
-    /// <summary>The 0.x JSON for each record, with its comments, and a plan's tasks in plan order.</summary>
-    internal static async Task<JsonArray> Shape(BoardDb db, List<Record> records)
+    /// <summary>The 0.x JSON for each record, with its comments, and a plan's tasks in plan order. With facts, the derived fields too.</summary>
+    internal static async Task<JsonArray> Shape(BoardDb db, List<Record> records, BoardFacts? facts = null)
     {
         var ids = records.Select(r => r.Id).ToList();
         var tasks = await db.Records.AsNoTracking()
@@ -211,7 +200,7 @@ public static class ReadRoutes
             .ToLookup(c => c.RecordId);
         var tasksByPlan = tasks.ToLookup(t => t.ParentId!.Value);
 
-        return new JsonArray(
+        var shaped = new JsonArray(
             records
                 .Select(r => (JsonNode)V0Json.Record(
                     r,
@@ -220,11 +209,17 @@ public static class ReadRoutes
                 ))
                 .ToArray()
         );
+        if (facts is not null)
+        {
+            for (var i = 0; i < records.Count; i++) facts.Decorate(shaped[i]!.AsObject(), records[i]);
+        }
+        return shaped;
     }
 
     /// <summary>
-    /// 0.x's ?frontier=true: not done, not a non-frontier type (entityTypes.*.frontier = false), not
-    /// live-claimed unless allClaims, and no blocker that is an active item not yet done.
+    /// 0.x's ?frontier=true: open, not a non-frontier type (entityTypes.*.frontier = false), not
+    /// live-claimed unless allClaims, and no blocker that is still open. 0.x took a closed item for an
+    /// open one here; closed is not open anywhere (DD-044, point 7).
     /// </summary>
     private static List<Record> Frontier(Board p, List<Record> items, List<Record> active, bool allClaims)
     {
@@ -235,10 +230,10 @@ public static class ReadRoutes
         bool ClaimLive(Record r) => cfg.ClaimLive(r, now);
 
         return items
-            .Where(r => r.Stage != "done")
+            .Where(BoardFacts.IsOpen)
             .Where(r => r.Type is null || !nonFrontier.Contains(r.Type))
             .Where(r => allClaims || !ClaimLive(r))
-            .Where(r => !r.BlockedBy.Any(b => byKey.TryGetValue(b, out var blocker) && blocker.Stage != "done"))
+            .Where(r => !r.BlockedBy.Any(b => byKey.TryGetValue(b, out var blocker) && BoardFacts.IsOpen(blocker)))
             .ToList();
     }
 
