@@ -1,29 +1,20 @@
 #!/usr/bin/env node
-// Golden check of the 1.x CLI (cli/bin/pm). One script of about 160 pm commands, in two modes.
+// Golden check of the pm CLI (cli/bin/pm). One script of pm commands runs against a server that
+// imported the fixture, and each command's exit code, stdout and stderr must equal its file in
+// tools/fixtures/cli-expected/. A change of output needs a DD that says why (DD-024): --update
+// rewrites the files, and the diff of the files is the change to review. What changes from run to
+// run is masked: a time or comment id made during the run, the slug, the server URL and the temp
+// folders. JSON is stored with sorted keys, as jsonb keeps no key order.
 //
-// --expected (CI): each command runs with cli/bin/pm against a server that imported the fixture,
-// and its exit code, stdout and stderr must equal its file in tools/fixtures/cli-expected/. From
-// pm 1.1 a change of output needs a DD that says why (DD-024); --update rewrites the files, and
-// the diff of the files is the change to review. What changes from run to run is masked: a time
-// or comment id made during the run, the slug, the server URL and the temp folders. JSON is stored
-// with sorted keys, as jsonb keeps no key order.
-//
-// Default: the same script runs with 0.x's bin/pm too, serverless on a temp copy of the fixture,
-// and each command's exit code, stdout and stderr must be the same on both. JSON compares as data
-// with compare-write's rules (golden-diff.mjs): jsonb keeps no key order, and a time made during
-// the run only has to be new on both sides. Text compares as text, with new times masked. This
-// mode needs 0.x (the tools/ package depends on it).
-//
-//   PMB_PG=postgres://user:pass@host:port/db node tools/compare-cli.mjs [--expected | --update] [<fixture folder>] [--base <url>]
+//   PMB_PG=postgres://user:pass@host:port/db node tools/compare-cli.mjs --expected | --update [<fixture folder>] [--base <url>]
 //
 // Like compare-write, it imports the fixture into PMB_PG under a new slug, mints a token and starts
 // the server, unless --base points at one on the same database. Build the server first.
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { startV1Board } from './v1-board.mjs';
 import { makeDiff } from './golden-diff.mjs';
@@ -32,9 +23,12 @@ const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const args = process.argv.slice(2);
 const baseArg = args.includes('--base') ? args[args.indexOf('--base') + 1] : null;
 const update = args.includes('--update');
-const expectedMode = update || args.includes('--expected');
 const fixture = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--base') ?? here('./fixtures/write-board');
 const expectedDir = here('./fixtures/cli-expected');
+if (!update && !args.includes('--expected')) {
+  console.error('usage: compare-cli.mjs --expected | --update [<fixture folder>] [--base <url>]');
+  process.exit(2);
+}
 const pgUrl = process.env.PMB_PG;
 if (!pgUrl) {
   console.error('set PMB_PG to a Postgres connection string (the board is imported there under a new slug)');
@@ -43,43 +37,26 @@ if (!pgUrl) {
 
 const start = Date.now();
 const slug = `cli-golden-${start.toString(36)}`;
-const { diff, diffList, textTimes } = makeDiff(start);
+const { diff, textTimes } = makeDiff(start);
 
-// --- 1.x: the fixture on a server, and a repo folder with .pm.json ---
+// --- the fixture on a server, and a repo folder with .pm.json ---
 const v1Board = await startV1Board({ fixture, slug, pgUrl, base: baseArg });
 const v1Dir = mkdtempSync(join(tmpdir(), 'pm-cli-v1-'));
 writeFileSync(join(v1Dir, '.pm.json'), JSON.stringify({ board: slug }) + '\n');
 const v1Bin = here('../cli/bin/pm');
 
-// --- 0.x: a temp copy of the fixture folder, serverless; not in the expected mode ---
-let v0Version = null;
-let v0Bin = null;
-let v0Dir = null;
-if (!expectedMode) {
-  const require = createRequire(import.meta.url);
-  const v0Pkg = dirname(require.resolve('@terjeballestad/pm-board-cli/package.json'));
-  v0Version = JSON.parse(readFileSync(join(v0Pkg, 'package.json'), 'utf8')).version;
-  v0Bin = join(v0Pkg, 'bin', 'pm');
-  v0Dir = mkdtempSync(join(tmpdir(), 'pm-cli-v0-'));
-  cpSync(fixture, v0Dir, { recursive: true });
-}
-
-// Files the commands read (--body @file, @note), and a subfolder: both CLIs walk up to their config.
-for (const dir of [v0Dir, v1Dir].filter(Boolean)) {
-  writeFileSync(join(dir, 'body.md'), 'A body from a file.\n\nSecond paragraph.\n');
-  writeFileSync(join(dir, 'note.md'), 'Done: see commit abc123.\n');
-  mkdirSync(join(dir, 'sub', 'deeper'), { recursive: true });
-}
+// Files the commands read (--body @file, @note), and a subfolder: pm walks up to .pm.json.
+writeFileSync(join(v1Dir, 'body.md'), 'A body from a file.\n\nSecond paragraph.\n');
+writeFileSync(join(v1Dir, 'note.md'), 'Done: see commit abc123.\n');
+mkdirSync(join(v1Dir, 'sub', 'deeper'), { recursive: true });
 
 const baseEnv = { ...process.env };
 for (const k of ['PM_URL', 'PM_TOKEN', 'CLAUDE_SESSION_ID', 'PM_SESSION', 'PM_PLAN', 'PM_TASK']) delete baseEnv[k];
-const v0Env = v0Dir && { ...baseEnv, PM_STATE_DIR: join(v0Dir, '.state') };
 // XDG_CONFIG_HOME keeps this machine's ~/.config/pm/config.json out of the run.
 const v1Env = { ...baseEnv, PM_URL: v1Board.base, PM_TOKEN: v1Board.token, XDG_CONFIG_HOME: join(v1Dir, '.config') };
 
-function run(side, argv, { input, cwd = '' } = {}) {
-  const [bin, dir, env] = side === 0 ? [v0Bin, v0Dir, v0Env] : [v1Bin, v1Dir, v1Env];
-  const r = spawnSync(process.execPath, [bin, ...argv], { cwd: join(dir, cwd), env, input: input ?? '', encoding: 'utf8', timeout: 60000 });
+function run({ argv, input, cwd = '' }) {
+  const r = spawnSync(process.execPath, [v1Bin, ...argv], { cwd: join(v1Dir, cwd), env: v1Env, input: input ?? '', encoding: 'utf8', timeout: 60000 });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
@@ -95,38 +72,6 @@ const parse = (s) => {
     return { ok: false };
   }
 };
-const isIdList = (v) => Array.isArray(v) && v.every((x) => x && typeof x === 'object' && 'id' in x);
-
-/** stdout: as data when both are JSON, else as text. */
-function diffOut(a, b, path) {
-  const pa = parse(a);
-  const pb = parse(b);
-  if (pa.ok && pb.ok) return isIdList(pa.value) && isIdList(pb.value) ? diffList(pa.value, pb.value, path) : diff(pa.value, pb.value, path);
-  return textTimes(a) === textTimes(b) ? null : { path, a, b };
-}
-
-/** stderr: line by line; an `Error NNN: {json}` line compares its JSON as data. */
-function diffErr(a, b) {
-  const la = a.split('\n');
-  const lb = b.split('\n');
-  if (la.length !== lb.length) return { path: 'stderr', a, b };
-  for (let i = 0; i < la.length; i++) {
-    const ma = la[i].match(/^(Error \d+: )(.*)$/);
-    const mb = lb[i].match(/^(Error \d+: )(.*)$/);
-    if (ma && mb && ma[1] === mb[1]) {
-      const d = diffOut(ma[2], mb[2], `stderr[${i}]`);
-      if (d) return d;
-    } else if (textTimes(la[i]) !== textTimes(lb[i])) {
-      return { path: `stderr[${i}]`, a: la[i], b: lb[i] };
-    }
-  }
-  return null;
-}
-
-function compare(a, b) {
-  if (a.code !== b.code) return { path: 'exit code', a: `${a.code} ${a.stderr}`, b: `${b.code} ${b.stderr}` };
-  return diffOut(a.stdout, b.stdout, 'stdout') ?? diffErr(a.stderr, b.stderr);
-}
 
 const planJson = JSON.stringify({
   title: 'CLI plan',
@@ -137,12 +82,11 @@ const planJson = JSON.stringify({
 });
 
 // --- the script ---
-// Keys are written out: both sides must give the same ones. The fixture's highest keys are SB-005
+// Keys are written out. The fixture's highest keys are SB-005
 // (archived), DC-001, DD-002, GAP-001, TERM-001, SDD-001, PLAN-002, TASK-004 and SPRINT-001.
-// A step with `differs` is a change from 0.x that a DD lists; `check` says what must still hold.
 const steps = [
   // reads
-  { differs: 'DD-021: the version is the CLI\'s', argv: ['health'], check: (a, b) => a.code === 0 && b.code === 0 && diff({ ...parse(a.stdout).value, version: 0 }, { ...parse(b.stdout).value, version: 0 }) === null },
+  ['health'],
   ['get', 'SB-001'],
   ['get', 'SB-001', '--brief'],
   ['get', 'TERM-001'],
@@ -201,9 +145,8 @@ const steps = [
   ['ready'],
   ['show', 'SB-001', '--brief'],
   ['init'],
-  // 0.x's pm update ignores its arguments and runs npm install -g of 0.x, which replaces this
-  // machine's pm. Only 1.x runs it (1.x refuses the arguments).
-  { argv: ['update', 'SB-001'], v1Only: true },
+  // With arguments, update is refused. With none it runs npm install -g, so no step does that.
+  ['update', 'SB-001'],
   ['serve'],
   { argv: ['list'], cwd: 'sub/deeper' },
   // items
@@ -222,16 +165,16 @@ const steps = [
   ['issue', 'SB-008', '--stage', 'exploring', '--priority', 'low'],
   ['concern', 'A concern'],
   // DD-030: a replace of a body with text names the body it replaces (--base), or says --force.
-  { differs: 'DD-030: a replace of a filled body with no base exits 3', argv: ['decision', 'DD-003', '--body', 'Patched through the shorthand'], check: (a, b) => a.code === 0 && b.code === 3 && /--base/.test(b.stderr) },
-  { differs: 'DD-030: --force replaces with no check', argv: ['decision', 'DD-003', '--body', 'Patched through the shorthand', '--force'], check: (a, b) => b.code === 0 && b.stdout === 'updated DD-003: body (29 chars)\n' },
-  { differs: 'DD-030: pm get --brief prints bodyHash', argv: ['get', 'DD-003', '--brief'], check: (a, b) => parse(b.stdout).value?.bodyHash === hash('Patched through the shorthand') },
-  { differs: 'DD-030: --prepend-body', argv: ['patch', 'DD-003', '--prepend-body', 'Superseded: read the block below.'], check: (a, b) => b.stdout === 'updated DD-003: body prepended (33 chars)\n' },
-  { differs: 'DD-030: --append-body @file', argv: ['patch', 'DD-003', '--append-body', '@body.md'], check: (a, b) => b.stdout === 'updated DD-003: body appended (39 chars)\n' },
-  { differs: 'DD-030: --append-body -', argv: ['patch', 'DD-003', '--append-body', '-'], input: 'From stdin.\n', check: (a, b) => b.stdout === 'updated DD-003: body appended (11 chars)\n' },
-  { differs: 'DD-030: pm get prints bodyHash', argv: ['get', 'DD-003'], check: (a, b) => parse(b.stdout).value?.body === dd003Joined && parse(b.stdout).value?.bodyHash === hash(dd003Joined) },
-  { differs: 'DD-030: a stale --base exits 3', argv: ['patch', 'DD-003', '--body', 'Stale copy', '--base', hash('Patched through the shorthand')], check: (a, b) => b.code === 3 && b.stderr.includes(`bodyHash ${hash(dd003Joined)}`) },
-  { differs: 'DD-030: --body with --append-body is a usage error', argv: ['patch', 'DD-003', '--body', 'x', '--append-body', 'y'], check: (a, b) => b.code === 2 },
-  { differs: 'DD-030: --base with the current hash replaces', argv: ['patch', 'DD-003', '--body', 'Patched through the shorthand', '--base', hash(dd003Joined)], check: (a, b) => b.code === 0 && b.stdout === 'updated DD-003: body (29 chars)\n' },
+  ['decision', 'DD-003', '--body', 'Patched through the shorthand'],
+  ['decision', 'DD-003', '--body', 'Patched through the shorthand', '--force'],
+  ['get', 'DD-003', '--brief'],
+  ['patch', 'DD-003', '--prepend-body', 'Superseded: read the block below.'],
+  ['patch', 'DD-003', '--append-body', '@body.md'],
+  { argv: ['patch', 'DD-003', '--append-body', '-'], input: 'From stdin.\n' },
+  ['get', 'DD-003'],
+  ['patch', 'DD-003', '--body', 'Stale copy', '--base', hash('Patched through the shorthand')],
+  ['patch', 'DD-003', '--body', 'x', '--append-body', 'y'],
+  ['patch', 'DD-003', '--body', 'Patched through the shorthand', '--base', hash(dd003Joined)],
   ['patch', 'SB-006', '--stage', 'exploring', '--related', 'SB-001,SB-002', '--title', 'CLI issue, renamed'],
   ['patch', 'SB-006', '--blockedBy', ''],
   ['patch', 'SB-002', '--assignee', 'agent-c'],
@@ -265,7 +208,6 @@ const steps = [
   ['patch', 'SB-004', '--stage', 'done'],
   ['archive', 'SB-004', 'SB-404'],
   ['archive'],
-  // 0.x's step here was sweep --days 30, which archived SB-003; sweep went in pm 1.1 (DD-028).
   ['archive', 'SB-003'],
   ['list', '--all'],
   // designs
@@ -311,55 +253,53 @@ const steps = [
   ['project', 'SPRINT-404'],
   ['prompt', 'plan', 'PLAN-003'],
   ['frobnicate'],
-  // DD-043: capture, triage, questions and the new item fields. 0.x has none of them.
-  { v1Only: true, argv: ['capture', 'The save button stays grey in dark mode', '--as', 'agent-a', '--plan', 'PLAN-003', '--task', 'TASK-005'] },
-  { v1Only: true, argv: ['capture', 'SB-004 broke again on the second run'] },
-  { v1Only: true, argv: ['capture', 'noise,', 'ignore', 'me'] },
-  { v1Only: true, argv: ['capture', '-'], input: 'PLAN-003 also needs a cleanup step\nafter the second task\n' },
-  { v1Only: true, argv: ['capture'] },
-  { v1Only: true, argv: ['get', 'CAP-001'] },
-  { v1Only: true, argv: ['triage'] },
-  { v1Only: true, argv: ['triage', 'resolve', 'CAP-001', '--as', 'item', '--title', 'Save button stays grey in dark mode', '--labels', 'bug,polish', '--priority', 'normal'] },
-  { v1Only: true, argv: ['triage', 'resolve', 'CAP-001', '--as', 'drop', '--reason', 'again'] },
-  { v1Only: true, argv: ['triage', 'resolve', 'CAP-002', '--as', 'comment', '--on', 'SB-004'] },
-  { v1Only: true, argv: ['triage', 'resolve', 'CAP-003', '--as', 'drop'] },
+  // DD-043: capture, triage, questions and the new item fields.
+  ['capture', 'The save button stays grey in dark mode', '--as', 'agent-a', '--plan', 'PLAN-003', '--task', 'TASK-005'],
+  ['capture', 'SB-004 broke again on the second run'],
+  ['capture', 'noise,', 'ignore', 'me'],
+  { argv: ['capture', '-'], input: 'PLAN-003 also needs a cleanup step\nafter the second task\n' },
+  ['capture'],
+  ['get', 'CAP-001'],
+  ['triage'],
+  ['triage', 'resolve', 'CAP-001', '--as', 'item', '--title', 'Save button stays grey in dark mode', '--labels', 'bug,polish', '--priority', 'normal'],
+  ['triage', 'resolve', 'CAP-001', '--as', 'drop', '--reason', 'again'],
+  ['triage', 'resolve', 'CAP-002', '--as', 'comment', '--on', 'SB-004'],
+  ['triage', 'resolve', 'CAP-003', '--as', 'drop'],
   {
-    v1Only: true,
     argv: ['triage', 'apply'],
     input: JSON.stringify({
       resolve: [{ id: 'CAP-003', as: 'drop', reason: 'noise' }, { id: 'CAP-004', as: 'task', on: 'PLAN-003', title: 'Clean up' }],
       nextUp: [{ id: 'CAP-001', reason: 'users see it on every save' }, { id: 'SB-001', reason: 'small and ready' }],
     }),
   },
-  { v1Only: true, argv: ['triage', 'apply'], input: '{ nope' },
-  { v1Only: true, argv: ['triage', 'expire', '--dry-run'] },
-  { v1Only: true, argv: ['triage', 'nope'] },
-  { v1Only: true, argv: ['ask', 'SB-001', 'Keep the old icon?'] },
-  { v1Only: true, argv: ['ask', 'SB-404', 'Anyone?'] },
-  { v1Only: true, argv: ['needs'] },
-  { v1Only: true, argv: ['answer', 'SB-001', 'Yes, keep it'] },
-  { v1Only: true, argv: ['answer', 'Q-001', 'Twice'] },
-  { v1Only: true, argv: ['get', 'Q-001'] },
-  { v1Only: true, argv: ['needs', '--json'] },
-  { v1Only: true, argv: ['patch', 'SB-002', '--labels', 'idea,research', '--exploring', 'true', '--task', 'TASK-005'] },
-  { v1Only: true, argv: ['patch', 'SB-002', '--task', 'TASK-404'] },
-  { v1Only: true, argv: ['get', 'SB-002'] },
+  { argv: ['triage', 'apply'], input: '{ nope' },
+  ['triage', 'expire', '--dry-run'],
+  ['triage', 'nope'],
+  ['ask', 'SB-001', 'Keep the old icon?'],
+  ['ask', 'SB-404', 'Anyone?'],
+  ['needs'],
+  ['answer', 'SB-001', 'Yes, keep it'],
+  ['answer', 'Q-001', 'Twice'],
+  ['get', 'Q-001'],
+  ['needs', '--json'],
+  ['patch', 'SB-002', '--labels', 'idea,research', '--exploring', 'true', '--task', 'TASK-005'],
+  ['patch', 'SB-002', '--task', 'TASK-404'],
+  ['get', 'SB-002'],
   // the whole board at the end
   ['list', '--all', '--json'],
   ['list', 'sdd', '--json'],
   ['list', 'plan', '--json'],
   ['list', 'sprint', '--json'],
-  // DD-016: 0.x sends --json in a PATCH, which 1.x would refuse; 1.x prints the project's JSON and changes nothing.
-  { differs: 'DD-016: --json is not a patch field', argv: ['project', 'SPRINT-001', '--json'], check: (a, b) => a.code === 0 && b.code === 0 && parse(b.stdout).value?.id === 'SPRINT-001' && Array.isArray(parse(b.stdout).value?.items) },
-  // DD-016: 0.x drops an unknown patch field without a word; 1.x refuses it.
-  { differs: 'DD-016: an unknown field is refused', argv: ['patch', 'SB-001', '--prioritty', 'high'], check: (a, b) => a.code === 0 && b.code === 1 && /Unknown field/.test(b.stderr) },
+  // DD-016: --json is not a patch field: it prints the project's JSON and changes nothing.
+  ['project', 'SPRINT-001', '--json'],
+  // DD-016: an unknown field is refused.
+  ['patch', 'SB-001', '--prioritty', 'high'],
 ];
 
 let failures = 0;
-let compared = 0;
 const show = (v) => JSON.stringify(v)?.slice(0, 200);
 
-// --- the expected mode: one file per step in tools/fixtures/cli-expected/ ---
+// --- one file per step in tools/fixtures/cli-expected/ ---
 const cliVersion = JSON.parse(readFileSync(here('../cli/package.json'), 'utf8')).version;
 const sortKeys = (v) =>
   Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v;
@@ -412,76 +352,45 @@ function fileName(step) {
   return `${base}${n > 1 ? `.${n}` : ''}.txt`;
 }
 
-if (expectedMode) {
-  console.log(`${slug}: 1.x cli/bin/pm on ${v1Board.base} against ${update ? 'new ' : ''}expected files in tools/fixtures/cli-expected`);
-  mkdirSync(expectedDir, { recursive: true });
-  const written = new Set();
-  const actualDir = mkdtempSync(join(tmpdir(), 'pm-cli-actual-'));
-  for (const s of steps) {
-    const step = Array.isArray(s) ? { argv: s } : s;
-    const name = fileName(step);
-    const text = render(step, run(1, step.argv, step));
-    const file = join(expectedDir, name);
-    written.add(name);
-    compared++;
-    if (update) {
-      writeFileSync(file, text);
-      continue;
-    }
-    const want = existsSync(file) ? readFileSync(file, 'utf8') : null;
-    const same = want === text;
-    console.log(`${same ? 'ok  ' : 'DIFF'}  pm ${step.argv.join(' ')}${step.cwd ? ` (in ${step.cwd})` : ''}`);
-    if (same) continue;
+console.log(`${slug}: cli/bin/pm on ${v1Board.base} against ${update ? 'new ' : ''}expected files in tools/fixtures/cli-expected`);
+mkdirSync(expectedDir, { recursive: true });
+const written = new Set();
+const actualDir = mkdtempSync(join(tmpdir(), 'pm-cli-actual-'));
+for (const s of steps) {
+  const step = Array.isArray(s) ? { argv: s } : s;
+  const name = fileName(step);
+  const text = render(step, run(step));
+  const file = join(expectedDir, name);
+  written.add(name);
+  if (update) {
+    writeFileSync(file, text);
+    continue;
+  }
+  const want = existsSync(file) ? readFileSync(file, 'utf8') : null;
+  const same = want === text;
+  console.log(`${same ? 'ok  ' : 'DIFF'}  pm ${step.argv.join(' ')}${step.cwd ? ` (in ${step.cwd})` : ''}`);
+  if (same) continue;
+  failures++;
+  if (want === null) {
+    console.log(`      no file tools/fixtures/cli-expected/${name}: run with --update, then review the new file`);
+    continue;
+  }
+  writeFileSync(join(actualDir, name), text);
+  const d = spawnSync('diff', ['-u', '-L', `expected/${name}`, '-L', `actual/${name}`, file, join(actualDir, name)], { encoding: 'utf8' });
+  console.log(d.stdout.replace(/^/gm, '      '));
+}
+rmSync(actualDir, { recursive: true, force: true });
+for (const f of readdirSync(expectedDir)) {
+  if (written.has(f)) continue;
+  if (update) rmSync(join(expectedDir, f));
+  else {
+    console.log(`DIFF  tools/fixtures/cli-expected/${f}: no step makes it; run with --update`);
     failures++;
-    if (want === null) {
-      console.log(`      no file tools/fixtures/cli-expected/${name}: run with --update, then review the new file`);
-      continue;
-    }
-    writeFileSync(join(actualDir, name), text);
-    const d = spawnSync('diff', ['-u', '-L', `expected/${name}`, '-L', `actual/${name}`, file, join(actualDir, name)], { encoding: 'utf8' });
-    console.log(d.stdout.replace(/^/gm, '      '));
-  }
-  rmSync(actualDir, { recursive: true, force: true });
-  for (const f of readdirSync(expectedDir)) {
-    if (written.has(f)) continue;
-    if (update) rmSync(join(expectedDir, f));
-    else {
-      console.log(`DIFF  tools/fixtures/cli-expected/${f}: no step makes it; run with --update`);
-      failures++;
-    }
-  }
-  if (update) console.log(`wrote ${written.size} files; review them with git diff tools/fixtures/cli-expected`);
-} else {
-  console.log(`${slug}: 0.x ${v0Version} bin/pm against 1.x cli/bin/pm on ${v1Board.base}`);
-  for (const s of steps) {
-    const step = Array.isArray(s) ? { argv: s } : s;
-    if (step.v1Only) {
-      console.log(`skip  pm ${step.argv.join(' ')}: 1.x only`);
-      continue;
-    }
-    const a = run(0, step.argv, step);
-    const b = run(1, step.argv, step);
-    const label = `pm ${step.argv.join(' ')}${step.cwd ? ` (in ${step.cwd})` : ''}`;
-    if (step.differs) {
-      const ok = step.check(a, b);
-      console.log(`${ok ? 'ok  ' : 'DIFF'}  ${label}: ${step.differs}`);
-      if (!ok) {
-        console.log(`      0.x ${a.code} ${show(a.stdout + a.stderr)}\n      1.x ${b.code} ${show(b.stdout + b.stderr)}`);
-        failures++;
-      }
-      continue;
-    }
-    compared++;
-    const d = compare(a, b);
-    console.log(`${d ? 'DIFF' : 'same'}  ${label} -> ${a.code}`);
-    if (d) {
-      console.log(`      ${d.path}: 0.x ${show(d.a)}\n      ${' '.repeat(d.path.length)}  1.x ${show(d.b)}`);
-      failures++;
-    }
   }
 }
+if (update) console.log(`wrote ${written.size} files; review them with git diff tools/fixtures/cli-expected`);
 
-// --- 1.x only: the commands that have no 0.x answer to compare with (DD-021) ---
+// --- checks that need more than one command, another folder or another token ---
 function v1In(cwd, argv, env = {}, input = '') {
   const r = spawnSync(process.execPath, [v1Bin, ...argv], { cwd, env: { ...v1Env, ...env }, input, encoding: 'utf8', timeout: 60000 });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
@@ -492,7 +401,7 @@ const repoB = join(v1Dir, 'repo-b');
 mkdirSync(join(repoA, 'nested'), { recursive: true });
 mkdirSync(repoB, { recursive: true });
 const pmJson = (dir) => parse(readFileSync(join(dir, '.pm.json'), 'utf8')).value;
-const only = [
+const checks = [
   ['init with no slug is a usage error', () => v1In(repoA, ['init']), (r) => r.code === 2 && /Usage: pm init <slug>/.test(r.stderr)],
   ['init with no token is 401 and writes no .pm.json', () => v1In(repoA, ['init', newSlug], { PM_TOKEN: '' }), (r) => r.code === 1 && /Error 401/.test(r.stderr) && /PM_TOKEN/.test(r.stderr)],
   ['init creates the board and writes .pm.json', () => v1In(repoA, ['init', newSlug, '--name', 'Init board']), (r) => r.code === 0 && /Created board "Init board"/.test(r.stdout) && pmJson(repoA)?.board === newSlug],
@@ -617,10 +526,10 @@ const only = [
   ['pm glossary <word> --json is the term\'s record', () => v1In(repoB, ['glossary', 'board', '--json', '--board', slug]), (r) => r.code === 0 && parse(r.stdout).value?.id === 'TERM-002' && parse(r.stdout).value?.body === 'One repo\'s whole board.'],
   ['a server that does not answer names its url', () => v1In(repoA, ['list'], { PM_URL: 'http://127.0.0.1:9' }), (r) => r.code === 1 && /Cannot reach the pm server at http:\/\/127.0.0.1:9/.test(r.stderr)],
 ];
-for (const [name, act, ok] of only) {
+for (const [name, act, ok] of checks) {
   const r = act();
   const good = ok(r);
-  console.log(`${good ? 'ok  ' : 'FAIL'}  1.x: ${name}`);
+  console.log(`${good ? 'ok  ' : 'FAIL'}  ${name}`);
   if (!good) {
     console.log(`      ${r.code} ${show(r.stdout)} ${show(r.stderr)}`);
     failures++;
@@ -628,7 +537,6 @@ for (const [name, act, ok] of only) {
 }
 
 v1Board.close();
-if (v0Dir) rmSync(v0Dir, { recursive: true, force: true });
 rmSync(v1Dir, { recursive: true, force: true });
-console.log(failures ? `${failures} differences` : `no differences (${compared} commands, ${only.length} 1.x-only checks)`);
+console.log(failures ? `${failures} differences` : `no differences (${steps.length} commands, ${checks.length} more checks)`);
 process.exit(failures ? 1 : 0);
