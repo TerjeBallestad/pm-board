@@ -569,6 +569,9 @@ test('live: a board added while the page is open joins the sidebar and Home', as
   await add({ key: 'SB-204', title: 'An exploring issue', fields: { exploring: true } });
   await expect(page.locator('.pm-boards')).toContainText('Facts Board');
   await expect.poll(() => groupIds(page, 'Exploring', true)).toEqual(['SB-204']);
+  // Nothing runs there, but its issue is new today: that is not "quiet since".
+  await page.goto(B);
+  await expect(page.locator('.pm-summary')).toHaveText(/^Nothing needs you\.\s*$/);
 });
 
 test('live: a stream the server refuses is opened again, and what was missed loads', async ({ page }) => {

@@ -96,8 +96,8 @@ export function Overview({ boards, scope, openKey, missing = [] }: { boards: Boa
   const els = (rows: Row[]) => rows.map((r) => r.el);
   const count = (k: Row['kind']) => s.done.filter((r) => r.kind === k).length;
   const doneParts = [count('task') && plural(count('task'), 'task'), count('item') && plural(count('item'), 'issue'), count('plan') && plural(count('plan'), 'plan')].filter(Boolean);
-  const idle = !s.running.length && !s.nextUp.length && !s.window;
   const last = boards.map(boardMoved).sort(newest)[0];
+  const idle = !s.running.length && !s.nextUp.length && !s.window && Date.now() - ms(last) > DAY;
   const line = [
     s.needs.length ? `${s.needs.length} ${s.needs.length === 1 ? 'needs' : 'need'} you.` : unknown.length || missing.length ? '' : 'Nothing needs you.',
     s.running.length ? `${s.running.length} in progress.` : '',

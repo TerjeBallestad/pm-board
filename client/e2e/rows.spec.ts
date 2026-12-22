@@ -167,6 +167,12 @@ test('the kanban cards show the priority mark, on a project and on the issues', 
   await expect(page.locator('[data-column="inbox"]').locator('.pm-card', { hasText: 'SB-001' }).locator('svg.pm-priority')).toHaveAttribute('data-priority', 'high');
   await page.goto(`${B}/issues?view=board`);
   await expect(page.locator('.pm-card', { hasText: 'Wire the frontier' }).locator('svg.pm-priority')).toHaveAttribute('data-priority', 'high');
+  // The row's chips are on the card too, less its label, which is the card's kind word. A column is
+  // narrow, but the rule that drops chips from a narrow list is not for cards.
+  const card = page.locator('.pm-card', { hasText: 'Wire the frontier' });
+  await expect(chip(card, 'project')).toBeVisible();
+  await expect(chip(card, 'comments')).toBeVisible();
+  await expect(chip(card, 'label')).toHaveCount(0);
   // No priority, no mark on a card.
   await expect(page.locator('.pm-card', { hasText: 'Blocked work' }).locator('.pm-priority, .pm-priority-none')).toHaveCount(0);
 });

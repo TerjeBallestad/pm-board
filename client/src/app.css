@@ -123,9 +123,10 @@
    first; on a narrow list the lower chips go (rank 3, then rank 2). */
 .list-row-meta:has(> .pm-row-chips) { min-width: 0; }
 .pm-row-chips { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
-.pm-rows { container-type: inline-size; }
-@container (max-width: 760px) { .pm-row-chip[data-rank='3'] { display: none; } }
-@container (max-width: 560px) { .pm-row-chip[data-rank='2'] { display: none; } }
+/* Named: a kanban column is a container too, and these rules are not for its cards. */
+.pm-rows { container: pm-rows / inline-size; }
+@container pm-rows (max-width: 760px) { .pm-row-chip[data-rank='3'] { display: none; } }
+@container pm-rows (max-width: 560px) { .pm-row-chip[data-rank='2'] { display: none; } }
 
 /* Terje, 4 Dec (round 2 of TASK-042): list rows are Linear's 44px. The 33px of DD-039 no longer
    binds them; it holds for the hand-built decision rows. The title keeps Linear's 13px at 500
@@ -153,7 +154,7 @@
 .pm-chip-slot > .chip.pm-row-chip { max-width: 100%; }
 /* The row's chips do not shrink (Bob's row meta keeps its width), so on a narrow list the task
    chip is narrower, and the title keeps its room. */
-@container (max-width: 760px) { .pm-chip-slot { max-width: 150px; } }
+@container pm-rows (max-width: 760px) { .pm-chip-slot { max-width: 150px; } }
 /* "N more": quiet, its text where the rows' ids start (12px padding, 14px priority, 8px gap). */
 .pm-more-row { padding-left: 34px; }
 
@@ -176,7 +177,7 @@
 .pm-project-head .md { color: var(--text-secondary); }
 .pm-project-head .md p { margin-bottom: 10px; }
 /* On a narrow list the number is enough, and the title keeps the room. */
-@container (max-width: 760px) {
+@container pm-rows (max-width: 760px) {
   .pm-progress { width: 44px; }
   .pm-progress > :first-child:not(:last-child) { display: none; }
 }
@@ -186,7 +187,7 @@
    them at 240px and scrolls. The panel's content scrolls both ways, so a column's head stays at the
    top and the sideways bar at the bottom. */
 .pm-board { display: flex; gap: var(--column-gap); align-items: flex-start; }
-.pm-board-col { flex: 1 1 0; min-width: 240px; max-width: var(--column-w); container-type: inline-size; }
+.pm-board-col { flex: 1 1 0; min-width: 240px; max-width: var(--column-w); container: pm-column / inline-size; }
 @media (min-width: 1280px) { .pm-board-col { min-width: 172px; } }
 /* A sticky box stops at its scroller's padding (.pm-content, 16px): -16px takes it to the edge. */
 .pm-board-head {
@@ -200,6 +201,6 @@
 .pm-card-chips .chip.pm-row-chip { max-width: 100%; }
 .pm-card-chips .chip.pm-row-chip[data-chip='project'] { max-width: 134px; }
 /* In a narrow column the kind's mark is enough, and the id, the priority and the age keep one line. */
-@container (max-width: 215px) { .pm-card-label { display: none; } }
+@container pm-column (max-width: 215px) { .pm-card-label { display: none; } }
 /* The project's head stays in view when its board scrolls sideways. */
 .pm-project-head { position: sticky; left: 0; max-width: 100%; }
