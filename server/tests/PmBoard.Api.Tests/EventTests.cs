@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,19 +30,22 @@ public class EventTests(BoardFactory factory) : IClassFixture<BoardFactory>
     /// <summary>Opens the board's event stream and returns a reader for its data lines.</summary>
     private Task<(StreamReader Reader, HttpResponseMessage Res)> Open(string slug) => OpenAt($"/api/boards/{slug}/events");
 
-    private async Task<(StreamReader Reader, HttpResponseMessage Res)> OpenAt(string path)
+    private async Task<(StreamReader Reader, HttpResponseMessage Res)> OpenAt(string path, string? acceptEncoding = null)
     {
         var events = factory.Services.GetRequiredService<BoardEvents>();
         for (var i = 0; i < 100 && !events.Listening; i++) await Task.Delay(50);
         Assert.True(events.Listening);
         var client = factory.CreateClient();
+        var req = new HttpRequestMessage(HttpMethod.Get, path);
+        if (acceptEncoding is not null) req.Headers.Add("Accept-Encoding", acceptEncoding);
         var res = await client.SendAsync(
-            new HttpRequestMessage(HttpMethod.Get, path),
+            req,
             HttpCompletionOption.ResponseHeadersRead
         );
         Assert.Equal("text/event-stream", res.Content.Headers.ContentType?.MediaType);
         var reader = new StreamReader(await res.Content.ReadAsStreamAsync());
-        Assert.Equal(": connected", await reader.ReadLineAsync());
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Assert.Equal(": connected", await reader.ReadLineAsync(cts.Token));
         return (reader, res);
     }
 
@@ -178,6 +182,97 @@ public class EventTests(BoardFactory factory) : IClassFixture<BoardFactory>
         Assert.Equal("resync", seen[0]);
         Assert.True(seen.Count < 256);
         events.Unwatch(id);
+    }
+
+    [Theory]
+    [InlineData("gzip")]
+    [InlineData("br")]
+    public async Task An_event_arrives_at_once_when_the_browser_accepts_compression(string encoding)
+    {
+        var slug = await Board();
+        var (reader, res) = await OpenAt("/api/events", encoding);
+        using (res)
+        {
+            Assert.Empty(res.Content.Headers.ContentEncoding);
+            await Sql("UPDATE records SET title = 'x' WHERE key = 'SB-001' AND board_id = (SELECT id FROM boards WHERE slug = {0})", slug);
+            var sent = System.Diagnostics.Stopwatch.StartNew();
+            while ((string)(await Next(reader))["board"]! != slug) { }
+            Assert.True(sent.Elapsed < TimeSpan.FromSeconds(2), $"the event took {sent.Elapsed}");
+        }
+    }
+
+    [Fact]
+    public async Task A_browser_that_goes_away_is_no_longer_watched()
+    {
+        var events = factory.Services.GetRequiredService<BoardEvents>();
+        async Task Settles(int count)
+        {
+            for (var i = 0; i < 100 && events.Watching != count; i++) await Task.Delay(50);
+            Assert.Equal(count, events.Watching);
+        }
+        // Streams of the tests before this one may still close.
+        await Settles(0);
+        foreach (var path in new[] { "/api/events", $"/api/boards/{await Board()}/events" })
+        {
+            var (_, res) = await OpenAt(path);
+            await Settles(1);
+            res.Dispose();
+            await Settles(0);
+        }
+    }
+
+    [Fact]
+    public async Task When_the_listener_comes_back_after_a_drop_every_stream_gets_a_resync()
+    {
+        var slug = await Board();
+        var (all, one) = (await OpenAt("/api/events"), await Open(slug));
+        using (all.Res)
+        using (one.Res)
+        {
+            await Sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query = 'LISTEN board_changes'");
+            async Task Resync(StreamReader reader)
+            {
+                while ((string)(await Next(reader))["action"]! != "resync") { }
+            }
+            await Resync(all.Reader);
+            await Resync(one.Reader);
+        }
+    }
+
+    [Fact]
+    public async Task A_board_made_or_renamed_is_an_event_on_the_one_stream_only()
+    {
+        var slug = "made-" + Guid.NewGuid().ToString("N")[..8];
+        var http = await factory.Writer();
+        var (reader, res) = await OpenAt("/api/events");
+        using (res)
+        {
+            async Task<string> About(string board)
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                while (true)
+                {
+                    var line = await reader.ReadLineAsync(cts.Token);
+                    if (line is null || !line.StartsWith("data: ")) continue;
+                    var e = JsonNode.Parse(line["data: ".Length..])!;
+                    if ((string?)e["board"] == board) return Event(e);
+                }
+            }
+            (await http.PostAsJsonAsync("/api/boards", new { slug })).EnsureSuccessStatusCode();
+            Assert.Equal($"board {slug} create", await About(slug));
+            var (own, ownRes) = await Open(slug);
+            using (ownRes)
+            {
+                (await http.PatchAsJsonAsync($"/api/boards/{slug}", new { slug = slug + "-new" })).EnsureSuccessStatusCode();
+                Assert.Equal($"board {slug}-new update", await About(slug + "-new"));
+                // 0.x's stream has no such event: the next one is the item's.
+                (await http.PostAsJsonAsync($"/api/boards/{slug}-new/items", new { type = "issue", title = "First" })).EnsureSuccessStatusCode();
+                using var late = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                string? line;
+                do line = await own.ReadLineAsync(late.Token); while (!line!.StartsWith("data: "));
+                Assert.Equal("item SB-001 create", Event(JsonNode.Parse(line["data: ".Length..])!));
+            }
+        }
     }
 
     [Fact]

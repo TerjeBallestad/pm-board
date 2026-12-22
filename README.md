@@ -206,6 +206,7 @@ and never writes into a folder that exists.
   projects, exploring and what is done. A board's front page is the same overview for that board.
   ⌘K searches every board, its archive too. The client reads each board with `?derived=true` and
   its `/needs`, and stays live over the one stream at `/api/events`.
+- JSON answers are compressed (brotli or gzip) when the client asks. The event streams never are.
 
 ## Tokens
 

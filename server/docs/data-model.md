@@ -220,7 +220,7 @@ the facts; triage holds the rules (cli/triage/TRIAGE.md).
   frontier uses the rule too: 0.x put a closed item on it and let a closed blocker block.
 - **The dashboard shows these facts and has no rules of its own (DD-044).** Reads add them only when
   asked (`?derived=true`), so a plain read keeps the 0.x shape. Every item, design, plan and project
-  gets `open`. An item gets `state`, `plan`, `exploring`, `needsYou`, `questions` and `group`: the
+  gets `open`. An item gets `state`, `plan` (the open plan that carries it, below), `exploring`, `needsYou`, `questions` and `group`: the
   first that holds of urgent, active, exploring and backlog, for an open issue only. The group
   `backlog` is smaller than the state `backlog`, which is what the cap counts: an urgent or an
   exploring issue in no plan has the state and not the group. A change to one record can change
@@ -234,13 +234,17 @@ the facts; triage holds the rules (cli/triage/TRIAGE.md).
   column, and neither has a task that an ended plan left undone. The dashboard's lists, boards and
   overviews all read it, so they give the same count for each state. `task` is the open plan task that
   carries the issue: its `taskId`, or the first open task whose title names it. An issue takes that
-  task's status and blockers. A task that names the issue only in its description puts it in the plan
-  (`plan`) and says no more about it. `blockers` holds the keys it still waits for. `claimed` is true
+  task's status and blockers. `plan` is that task's plan, or an open plan in the issue's `related`: this
+  is what makes it `ready`. A task that names the issue only in its description, steps or verification
+  does not carry it ("Not this: SB-004 is out of scope"), so the issue keeps its column and gets no
+  `plan`. Its state is still `active`, so the expiry spares it and the cap does not count it. `blockers` holds the keys it still waits for. `claimed` is true
   while a claim holds, and `claimUntil` says when it lapses: no event says so, so the dashboard reads
   the facts again at that time.
 - **`GET /api/events` is one event stream for every board**, each event with its board's slug. The
   dashboard shows every board, and a browser gives a server about six connections over HTTP/1.1, so a
-  stream for each board could use them all. A watcher that falls 256 events behind gets one `resync` in
+  stream for each board could use them all. It also says when a board is made or renamed
+  (`{board, entity: "board", id: <slug>, action: "create" or "update"}`): `BoardWrites` sends that, as
+  the triggers tell of records only. The per-board stream keeps 0.x's events. A watcher that falls 256 events behind gets one `resync` in
   their place and loads again.
 - **A project has one progress number (DD-044, point 8):** `progress: {done, total, of}` on a
   derived read of `sprints`. It is done over total of the tasks in the project's plans (`of: tasks`).

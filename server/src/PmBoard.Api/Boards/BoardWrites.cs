@@ -126,6 +126,7 @@ public static partial class BoardWrites
         }
         if (newName is not null) board.Name = newName;
         await db.SaveChangesAsync();
+        await BoardEvents.Changed(db, board, "update");
         await tx.CommitAsync();
 
         // A rename through an alias: the header names the slug as it is now.
@@ -170,6 +171,7 @@ public static partial class BoardWrites
         try
         {
             await db.SaveChangesAsync();
+            await BoardEvents.Changed(db, board, "create");
             await tx.CommitAsync();
         }
         catch (DbUpdateException)

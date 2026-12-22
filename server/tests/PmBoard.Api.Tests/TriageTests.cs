@@ -488,13 +488,15 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
             { "id": "SB-017", "type": "issue", "title": "Its task runs", "stage": "inbox", "taskId": "TASK-012" },
             { "id": "SB-018", "type": "issue", "title": "Its task's title names it, and waits", "stage": "inbox" },
             { "id": "SB-019", "type": "issue", "title": "A running task only refers to it", "stage": "inbox" },
-            { "id": "SB-020", "type": "issue", "title": "Urgent", "stage": "inbox", "priority": "urgent" }
+            { "id": "SB-020", "type": "issue", "title": "Urgent", "stage": "inbox", "priority": "urgent" },
+            { "id": "SB-021", "type": "issue", "title": "Names an open plan", "stage": "inbox", "related": ["PLAN-002", "PLAN-001"] },
+            { "id": "SB-022", "type": "issue", "title": "Names a done plan", "stage": "inbox", "related": ["PLAN-002"] }
             """
         );
         await Post($"/api/boards/{slug}/plans", new { title = "Runs", tasks = new object[] { new { title = "One" } } });
         var tasks = new object[]
         {
-            new { title = "Runs, blocked", description = "As in SB-019." }, new { title = "Fix SB-018", blockedBy = new[] { "Task 1" } }, new { title = "Free" },
+            new { title = "Runs, blocked", description = "Not this: SB-019 is out of scope." }, new { title = "Fix SB-018", blockedBy = new[] { "Task 1" } }, new { title = "Free" },
         };
         await Post($"/api/boards/{slug}/plans", new { title = "Work", tasks });
         var plan = (await Get($"/api/boards/{slug}/plans/PLAN-004")).Body!["tasks"]!.AsArray().Select(t => (string)t!["id"]!).ToList();
@@ -504,10 +506,20 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         var items = (await Get($"/api/boards/{slug}/items?derived=true")).Body!.AsArray();
         JsonObject Item(string key) => items.Single(x => (string)x!["id"]! == key)!.AsObject();
         Assert.Equal(
-            "DD-001: , SB-001: inbox, SB-002: ready, SB-003: inbox, SB-004: done, SB-010: , SB-011: progress, SB-012: inbox, SB-013: blocked, SB-014: inbox, "
-                + "SB-015: ready, SB-016: exploring, SB-017: progress, SB-018: blocked, SB-019: ready, SB-020: inbox",
+            "DD-001: , SB-001: inbox, SB-002: inbox, SB-003: inbox, SB-004: done, SB-010: , SB-011: progress, SB-012: inbox, SB-013: blocked, SB-014: inbox, "
+                + "SB-015: ready, SB-016: exploring, SB-017: progress, SB-018: blocked, SB-019: inbox, SB-020: inbox, SB-021: ready, SB-022: inbox",
             string.Join(", ", items.Select(x => $"{x!["id"]}: {x["column"]}"))
         );
+        // A description that names an issue leaves it where it was and puts no plan on it, but the issue
+        // is still active: the expiry spares it.
+        Assert.False(Item("SB-002").ContainsKey("plan") || Item("SB-019").ContainsKey("plan"));
+        Assert.Equal(("active", "active", "PLAN-001"), ((string)Item("SB-002")["state"]!, (string)Item("SB-019")["state"]!, (string)Item("SB-021")["plan"]!));
+        // Triage, the backlog's count and the expiry go by that state, as before, and triage still names the plan.
+        var triage = (await Get($"/api/boards/{slug}/triage")).Body!;
+        string? InTriage(string key) => (string?)triage["open"]!.AsArray().Single(x => (string)x!["id"]! == key)!["plan"];
+        Assert.Equal(("PLAN-001", "PLAN-004"), (InTriage("SB-002"), InTriage("SB-019")));
+        var needs = (await Get($"/api/boards/{slug}/needs")).Body!;
+        Assert.Equal(items.Count(x => (string)x!["state"]! == "backlog" && (string)x["type"]! == "issue"), (int)needs["backlog"]!["count"]!);
         // What the column rests on.
         Assert.Equal(["SB-001"], Item("SB-013")["blockers"]!.AsArray().Select(x => (string)x!));
         Assert.Equal((plan[1], plan[0]), ((string)Item("SB-018")["task"]!, (string)Item("SB-018")["blockers"]!.AsArray().Single()!));

@@ -43,7 +43,8 @@ public static class IssueGroup
 /// <item>blocked: it waits for an open item, or for an open task of an open plan.</item>
 /// <item>ready: triage picked it for next up. The pick wins over exploring.</item>
 /// <item>exploring: it needs a session with Terje before anyone can build it.</item>
-/// <item>ready: a plan task, or an issue that an open plan carries.</item>
+/// <item>ready: a plan task, or an issue that an open plan carries: by its link to a task, a task's title
+/// or its own related. A key in a task's description may say that the task does not do it.</item>
 /// <item>inbox: an open issue that triage has not picked. A task is never here.</item>
 /// </list>
 /// The dashboard's lists, boards and overviews all read this, so they give the same counts.
@@ -175,15 +176,14 @@ public sealed partial class BoardFacts
             return linked;
         }
         if (_named.TryGetValue(item.Key, out var named)) return named;
-        if (fields.TryGetProperty("related", out var related) && related.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var r in related.EnumerateArray())
-            {
-                if (r.ValueKind == JsonValueKind.String && _openPlans.Contains(r.GetString()!)) return r.GetString();
-            }
-        }
-        return null;
+        return RelatedPlan(item);
     }
+
+    /// <summary>The first open plan in the item's related, or null.</summary>
+    private string? RelatedPlan(Record item) =>
+        item.Fields.RootElement.TryGetProperty("related", out var related) && related.ValueKind == JsonValueKind.Array
+            ? related.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.String).Select(r => r.GetString()).FirstOrDefault(k => _openPlans.Contains(k!))
+            : null;
 
     public string State(Record item) =>
         item.ArchivedAt is not null ? ItemState.Archived
@@ -217,13 +217,20 @@ public sealed partial class BoardFacts
 
     /// <summary>
     /// The open plan task that carries an item: the item's own link, or the first open task whose
-    /// title names it. A key deeper in a task's text puts the item in the plan (ActivePlan), but the
-    /// task may only refer to it, so that task's status and blockers say nothing about the item.
+    /// title names it. A key deeper in a task's text keeps the item active (ActivePlan), but the task
+    /// may only refer to it, so it says nothing about the item's column.
     /// </summary>
     private Record? TaskOf(Record item) =>
         item.Fields.RootElement.TryGetProperty("taskId", out var link) && link.ValueKind == JsonValueKind.String
         && _tasks.TryGetValue(link.GetString()!, out var linked) ? linked
         : _titled.GetValueOrDefault(item.Key);
+
+    /// <summary>
+    /// The open plan that carries an item: its task's (TaskOf), or an open plan in the item's related.
+    /// Narrower than <see cref="ActivePlan"/>: a task whose description names the item keeps it from the
+    /// expiry, but says nothing sure about it ("Not this: SB-004 is out of scope").
+    /// </summary>
+    private string? CarryingPlan(Record item) => TaskOf(item) is { } task ? _openTasks[task.Key] : RelatedPlan(item);
 
     /// <summary>Someone holds the item now: it is open, and claimed within the board's claim time.</summary>
     private bool Claimed(Record item) => IsOpen(item) && _config.ClaimLive(item, _now);
@@ -246,7 +253,7 @@ public sealed partial class BoardFacts
         if (Blockers(item).Count > 0) return WorkColumn.Blocked;
         if (InNextUp(item)) return WorkColumn.Ready;
         if (Exploring(item)) return WorkColumn.Exploring;
-        return ActivePlan(item) is not null ? WorkColumn.Ready : WorkColumn.Inbox;
+        return CarryingPlan(item) is not null ? WorkColumn.Ready : WorkColumn.Inbox;
     }
 
     /// <summary>
@@ -318,7 +325,7 @@ public sealed partial class BoardFacts
         if (item.Kind != RecordKind.Item) return;
         o["state"] = State(item);
         if (Group(item) is { } group) o["group"] = group;
-        if (IsOpen(item) && ActivePlan(item) is { } plan) o["plan"] = plan;
+        if (IsOpen(item) && CarryingPlan(item) is { } plan) o["plan"] = plan;
         o["exploring"] = Exploring(item);
         o["needsYou"] = NeedsYou(item);
         var questions = OpenQuestions(item);

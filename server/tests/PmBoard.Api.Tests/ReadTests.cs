@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,6 +54,23 @@ public class ReadTests(BoardFactory factory) : IClassFixture<BoardFactory>
         using var scope = factory.Services.CreateScope();
         await new V0Importer(scope.ServiceProvider.GetRequiredService<BoardDb>()).ImportAsync(dump);
         return slug;
+    }
+
+    [Theory]
+    [InlineData("gzip")]
+    [InlineData("br")]
+    public async Task A_read_is_compressed_when_asked_and_holds_the_same_json(string encoding)
+    {
+        var path = $"/api/boards/{await Board()}/items?derived=true";
+        var plain = await factory.CreateClient().GetAsync(path);
+        Assert.Empty(plain.Content.Headers.ContentEncoding);
+        var req = new HttpRequestMessage(HttpMethod.Get, path);
+        req.Headers.Add("Accept-Encoding", encoding);
+        var res = await factory.CreateClient().SendAsync(req);
+        Assert.Equal([encoding], res.Content.Headers.ContentEncoding);
+        var body = await res.Content.ReadAsStreamAsync();
+        await using Stream unpacked = encoding == "br" ? new BrotliStream(body, CompressionMode.Decompress) : new GZipStream(body, CompressionMode.Decompress);
+        Assert.Equal(await plain.Content.ReadAsStringAsync(), await new StreamReader(unpacked).ReadToEndAsync());
     }
 
     private async Task<JsonNode> Get(string path)

@@ -38,6 +38,9 @@ public sealed class BoardEvents(NpgsqlDataSource dataSource, ILogger<BoardEvents
         if (_watchers.TryRemove(id, out var ch)) ch.Writer.TryComplete();
     }
 
+    /// <summary>How many browsers watch. A browser that goes away is unwatched, or its queue would stay for good.</summary>
+    public int Watching => _watchers.Count;
+
     /// <summary>True once the LISTEN is in place. Tests wait for it.</summary>
     public bool Listening { get; private set; }
 
@@ -53,6 +56,14 @@ public sealed class BoardEvents(NpgsqlDataSource dataSource, ILogger<BoardEvents
             else ch.Writer.TryWrite(e);
         }
     }
+
+    /// <summary>
+    /// Says that a board was made, renamed or given a new slug. The triggers tell of records only, and
+    /// without this a page that is open keeps the old name and slug. Call it in the write's transaction:
+    /// Postgres sends it at the commit.
+    /// </summary>
+    public static Task Changed(BoardDb db, Board board, string action) =>
+        db.Database.ExecuteSqlAsync($"SELECT pg_notify('board_changes', json_build_object('board', {board.Id}, 'entity', 'board', 'id', {board.Slug}, 'action', {action})::text)");
 
     private static readonly BoardEvent Resync = new(Guid.Empty, "board", "", "resync");
 
@@ -117,6 +128,7 @@ public static class EventRoutes
     /// GET /api/boards/{slug}/events is one board's. GET /api/events is every board's, and each event also
     /// has "board", the slug: a browser gives one server about six connections over HTTP/1.1, so the
     /// dashboard, which shows every board, opens this one and not one stream for each board.
+    /// It also says when a board is made or renamed: entity "board", with the slug as the id.
     /// A "resync" event asks the client to load again. A comment line every 30 s keeps proxies from
     /// closing the stream.
     /// </summary>
@@ -133,7 +145,8 @@ public static class EventRoutes
                     return;
                 }
                 await Stream(http, events, e =>
-                    Task.FromResult<object?>(e.Board == board || e.Action == "resync" ? new { entity = e.Entity, id = e.Id, action = e.Action } : null));
+                    // 0.x has no event for the board itself, so this stream has none.
+                    Task.FromResult<object?>(e.Board == board && e.Entity != "board" || e.Action == "resync" ? new { entity = e.Entity, id = e.Id, action = e.Action } : null));
             }
         );
         app.MapGet(
@@ -142,7 +155,7 @@ public static class EventRoutes
                 Stream(http, events, async e =>
                 {
                     if (e.Action == "resync") return new { entity = e.Entity, id = e.Id, action = e.Action };
-                    // Read for each event, not kept: a rename gives a board a new slug and sends no event.
+                    // Read for each event, not kept: a rename gives a board a new slug.
                     var slug = await db.Boards.AsNoTracking().Where(p => p.Id == e.Board).Select(p => p.Slug).SingleOrDefaultAsync(http.RequestAborted);
                     return slug is null ? null : new { board = slug, entity = e.Entity, id = e.Id, action = e.Action };
                 })

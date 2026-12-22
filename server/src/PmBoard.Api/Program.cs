@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Console;
 using Npgsql;
@@ -30,6 +31,15 @@ TokenAuth.AddTokenAuth(builder.Services);
 builder.Services.AddSingleton<BoardEvents>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<BoardEvents>());
 
+// The reads are JSON, up to megabytes for one list, and shrink to a fraction (CAP-045). JSON only: an
+// event stream must reach the browser event by event. EnableForHttps, as TLS ends at the proxy in the
+// cluster and nothing secret is in an answer to a read.
+builder.Services.AddResponseCompression(o =>
+{
+    o.EnableForHttps = true;
+    o.MimeTypes = ["application/json"];
+});
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
@@ -58,6 +68,7 @@ if (args is ["token", .. var tokenArgs])
     return;
 }
 
+app.UseResponseCompression();
 // Before routing: a path that names a board's old slug is rewritten or redirected (DD-035).
 app.UseBoardAliases();
 app.UseDefaultFiles();
