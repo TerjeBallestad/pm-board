@@ -12,7 +12,7 @@ public record BoardEvent(Guid Board, string Entity, string Id, string Action);
 
 /// <summary>
 /// Listens on the Postgres channel board_changes (the triggers in migration BoardChangeNotify) and
-/// hands each change to the browsers that watch that board. One connection for the whole server.
+/// hands each change to every browser that watches. One connection for the whole server.
 /// If it drops, it reconnects, and each watcher gets a "resync" so it loads the board again.
 /// </summary>
 public sealed class BoardEvents(NpgsqlDataSource dataSource, ILogger<BoardEvents> log) : BackgroundService
@@ -124,31 +124,14 @@ public static class EventRoutes
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>
-    /// Two server-sent event streams with 0.x's payload, data: {"entity":"item","id":"SB-042","action":"update"}.
-    /// GET /api/boards/{slug}/events is one board's. GET /api/events is every board's, and each event also
-    /// has "board", the slug: a browser gives one server about six connections over HTTP/1.1, so the
-    /// dashboard, which shows every board, opens this one and not one stream for each board.
+    /// GET /api/events: one server-sent event stream for every board, with 0.x's payload and the board's
+    /// slug, data: {"board":"makron","entity":"item","id":"SB-042","action":"update"}. A browser gives one
+    /// server about six connections over HTTP/1.1, so there is no stream for each board.
     /// It also says when a board is made or renamed: entity "board", with the slug as the id.
     /// A "resync" event asks the client to load again. A comment line every 30 s keeps proxies from
     /// closing the stream.
     /// </summary>
-    public static void MapEventRoutes(this WebApplication app)
-    {
-        app.MapGet(
-            "/api/boards/{slug}/events",
-            async (string slug, HttpContext http, BoardDb db, BoardEvents events) =>
-            {
-                var board = await db.Boards.AsNoTracking().Where(p => p.Slug == slug).Select(p => (Guid?)p.Id).SingleOrDefaultAsync();
-                if (board is null)
-                {
-                    http.Response.StatusCode = 404;
-                    return;
-                }
-                await Stream(http, events, e =>
-                    // 0.x has no event for the board itself, so this stream has none.
-                    Task.FromResult<object?>(e.Board == board && e.Entity != "board" || e.Action == "resync" ? new { entity = e.Entity, id = e.Id, action = e.Action } : null));
-            }
-        );
+    public static void MapEventRoutes(this WebApplication app) =>
         app.MapGet(
             "/api/events",
             (HttpContext http, BoardDb db, BoardEvents events) =>
@@ -160,7 +143,6 @@ public static class EventRoutes
                     return slug is null ? null : new { board = slug, entity = e.Entity, id = e.Id, action = e.Action };
                 })
         );
-    }
 
     /// <summary>Sends each event as <paramref name="payload"/> shapes it, and passes over the ones it answers null for.</summary>
     private static async Task Stream(HttpContext http, BoardEvents events, Func<BoardEvent, Task<object?>> payload)

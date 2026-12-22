@@ -406,7 +406,7 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         );
         var closed = (await Get($"/api/boards/{slug}/items/SB-007?derived=true")).Body!.AsObject();
         Assert.Equal(("done", false), ((string)closed["state"]!, (bool)closed["open"]!));
-        Assert.False(closed.ContainsKey("plan") || closed.ContainsKey("group"));
+        Assert.False(closed.ContainsKey("plan") || closed.ContainsKey("column"));
         Assert.Equal(["SB-004", "SB-006", "SB-007"], Ids((await Get($"/api/boards/{slug}/items?state=done")).Body));
         // The backlog: SB-001, SB-003 and SB-008, on both reads that count it.
         Assert.Equal(3, (int)(await Get($"/api/boards/{slug}/needs")).Body!["backlog"]!["count"]!);
@@ -430,14 +430,14 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         Assert.Empty((await Get($"/api/boards/{slug}/needs")).Body!["urgent"]!.AsArray());
         var dd = (await Get($"/api/boards/{slug}/items/DD-002?derived=true")).Body!.AsObject();
         Assert.False((bool)dd["needsYou"]!);
-        Assert.False(dd.ContainsKey("group"));
+        Assert.False(dd.ContainsKey("column"));
         await Post($"/api/boards/{slug}/questions", new { on = "DD-002", text = "Still true?" });
         Assert.True((bool)(await Get($"/api/boards/{slug}/items/DD-002?derived=true")).Body!["needsYou"]!);
         Assert.Empty((await Get($"/api/boards/{slug}/needs")).Body!["urgent"]!.AsArray());
     }
 
     [Fact]
-    public async Task Every_open_issue_is_in_one_group_and_the_first_that_holds_wins()
+    public async Task Every_item_has_its_state_and_needs_counts_the_same_ones()
     {
         var slug = await Board(
             """
@@ -451,23 +451,27 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
             """
         );
         var items = (await Get($"/api/boards/{slug}/items?derived=true")).Body!.AsArray();
-        var groups = items.ToDictionary(x => (string)x!["id"]!, x => (string?)x!["group"]);
+        // The state, the column, and the two flags: x is exploring, ! needs you.
         Assert.Equal(
-            new Dictionary<string, string?>
+            new Dictionary<string, string>
             {
-                ["SB-001"] = "backlog", ["SB-002"] = "active", ["SB-003"] = "backlog", ["SB-004"] = null, ["DD-001"] = null,
-                ["SB-006"] = "urgent", ["SB-007"] = "active", ["SB-008"] = "exploring", ["SB-009"] = "backlog", ["SB-00"] = "backlog", ["SB-010"] = null,
+                ["SB-001"] = "backlog inbox", ["SB-002"] = "active inbox", ["SB-003"] = "backlog inbox", ["SB-004"] = "done done", ["DD-001"] = "backlog -",
+                ["SB-006"] = "active ready !", ["SB-007"] = "active exploring x", ["SB-008"] = "backlog exploring x", ["SB-009"] = "backlog inbox",
+                ["SB-00"] = "backlog inbox", ["SB-010"] = "done done",
             },
-            groups
+            items.ToDictionary(
+                x => (string)x!["id"]!,
+                x => $"{x!["state"]} {x["column"] ?? "-"}{((bool)x["exploring"]! ? " x" : "")}{((bool)x["needsYou"]! ? " !" : "")}"
+            )
         );
-        // The same board through /needs: urgent, and the backlog that the state counts.
+        // The same board through /needs: urgent, and the backlog that the state counts, without the decision.
         var needs = (await Get($"/api/boards/{slug}/needs")).Body!;
-        Assert.Equal(groups.Where(g => g.Value == "urgent").Select(g => g.Key), Ids(needs["urgent"]));
-        Assert.Equal(items.Count(x => (string)x!["state"]! == "backlog" && x["group"] is not null), (int)needs["backlog"]!["count"]!);
+        Assert.Equal(["SB-006"], Ids(needs["urgent"]));
+        Assert.Equal(5, (int)needs["backlog"]!["count"]!);
         // A closed plan links nothing: its issues go back to the backlog.
         await Send(HttpMethod.Patch, $"/api/boards/{slug}/plans/PLAN-001", new { stage = "closed" });
         var back = (await Get($"/api/boards/{slug}/items/SB-002?derived=true")).Body!.AsObject();
-        Assert.Equal(("backlog", "backlog", false), ((string)back["state"]!, (string)back["group"]!, back.ContainsKey("plan")));
+        Assert.Equal(("backlog", "inbox", false), ((string)back["state"]!, (string)back["column"]!, back.ContainsKey("plan")));
     }
 
     [Fact]
@@ -565,7 +569,7 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         {
             Assert.True((await Get($"/api/boards/{slug}/{one}?derived=true")).Body!.AsObject().ContainsKey("open"));
             var plain = (await Get($"/api/boards/{slug}/{one}")).Body!.AsObject();
-            Assert.False(plain.ContainsKey("open") || plain.ContainsKey("progress") || plain.ContainsKey("group"));
+            Assert.False(plain.ContainsKey("open") || plain.ContainsKey("progress") || plain.ContainsKey("column"));
         }
     }
 
@@ -620,7 +624,7 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         // Its stage is still inbox: the archive alone makes it not open.
         var one = (await Get($"/api/boards/{slug}/items/archived?derived=true")).Body!.AsArray().Single(x => (string)x!["id"]! == "SB-006")!.AsObject();
         Assert.Equal(("archived", false, false), ((string)one["state"]!, (bool)one["open"]!, (bool)one["needsYou"]!));
-        Assert.False(one.ContainsKey("plan") || one.ContainsKey("group"));
+        Assert.False(one.ContainsKey("plan") || one.ContainsKey("column"));
         var triage = (await Get($"/api/boards/{slug}/triage")).Body!;
         Assert.False(triage["archived"]!.AsArray().Single(x => (string)x!["id"]! == "SB-006")!.AsObject().ContainsKey("plan"));
         Assert.Empty(triage["nextUp"]!.AsArray());

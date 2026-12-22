@@ -173,7 +173,7 @@ and never writes into a folder that exists.
     with one open question.
   - `needs`: open questions, urgent open items (no decisions or terms), next up, the backlog and the heap's size.
   - `items`, `designs`, `plans` and `sprints`, as lists and one by one, take `derived=true`: the
-    server's facts (DD-044). All get `open`; items also `state`, `group`, `plan`, `exploring`,
+    server's facts (DD-044). All get `open`; items also `state`, `plan`, `exploring`,
     `needsYou`, `questions`, `column`, `task`, `blockers`, `claimed` and `claimUntil`; plans also
     `work` (the column of each task); sprints also `progress: {done, total, of}`. `items` takes
     `state=backlog|active|done` and `label=x`. Item POST and PATCH take `labels`, `exploring` and
@@ -193,12 +193,10 @@ and never writes into a folder that exists.
   [...]}}`, for a repo's test catalogue tool (DD-019).
 - `POST /api/boards/{slug}/attachments?name=x.png` (the image is the body) and `GET` on the same
   path for the list. `/attachments/<name>` serves the file, as in 0.x (DD-018).
-- `/api/events`: a server-sent event stream of the changes on every board, each with its `board`.
-  The dashboard reads this one.
-- `/api/boards/{slug}/events`: a server-sent event stream of changes, in 0.x's shape
-  (`data: {"entity":"item","id":"SB-042","action":"update"}`). Postgres triggers send every change
-  to a record or comment, from any writer, so the dashboard is never stale. A `resync` event asks
-  the client to load the board again.
+- `/api/events`: one server-sent event stream of the changes on every board, in 0.x's shape with the
+  board's slug (`data: {"board":"makron","entity":"item","id":"SB-042","action":"update"}`). Postgres
+  triggers send every change to a record or comment, from any writer, so the dashboard is never
+  stale. A `resync` event asks the client to load the boards again.
 - `/api/...`: an unknown API path is 404, never the client. A request that is not a GET needs a
   token first, so there it is 401.
 - Any other path serves the client, so `/<slug>` opens that board. `/` is Home

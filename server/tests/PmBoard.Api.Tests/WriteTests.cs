@@ -254,4 +254,16 @@ public class WriteTests(BoardFactory factory) : IClassFixture<BoardFactory>, IAs
         Assert.Equal("done", (string)item["stage"]!);
         Assert.NotNull((string?)item["doneAt"]);
     }
+
+    /// <summary>
+    /// 0.x routes that nothing called went with DD-045. With a token, so a 404 is the route's absence
+    /// and not the 401 of a write.
+    /// </summary>
+    [Theory]
+    [InlineData("GET", "events")]
+    public async Task A_deleted_route_answers_404(string method, string path)
+    {
+        var slug = await Board();
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(new HttpMethod(method), $"/api/boards/{slug}/{path}")).Status);
+    }
 }

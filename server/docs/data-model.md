@@ -220,10 +220,9 @@ the facts; triage holds the rules (cli/triage/TRIAGE.md).
   frontier uses the rule too: 0.x put a closed item on it and let a closed blocker block.
 - **The dashboard shows these facts and has no rules of its own (DD-044).** Reads add them only when
   asked (`?derived=true`), so a plain read keeps the 0.x shape. Every item, design, plan and project
-  gets `open`. An item gets `state`, `plan` (the open plan that carries it, below), `exploring`, `needsYou`, `questions` and `group`: the
-  first that holds of urgent, active, exploring and backlog, for an open issue only. The group
-  `backlog` is smaller than the state `backlog`, which is what the cap counts: an urgent or an
-  exploring issue in no plan has the state and not the group. A change to one record can change
+  gets `open`. An item gets `state`, `plan` (the open plan that carries it, below), `exploring`, `needsYou`, `questions` and
+  `column`. The state `backlog` is what the cap counts: an urgent or an exploring issue in no plan has
+  it too. A change to one record can change
   another's facts, and the event names only the record that changed, so the dashboard reads every
   derived field of the board again after each event (`&fields=id,open,...`).
 - **Work stands in one column** (`WorkColumn` in `Boards/States.cs`, derived reads only). An issue has
@@ -244,7 +243,7 @@ the facts; triage holds the rules (cli/triage/TRIAGE.md).
   dashboard shows every board, and a browser gives a server about six connections over HTTP/1.1, so a
   stream for each board could use them all. It also says when a board is made or renamed
   (`{board, entity: "board", id: <slug>, action: "create" or "update"}`): `BoardWrites` sends that, as
-  the triggers tell of records only. The per-board stream keeps 0.x's events. A watcher that falls 256 events behind gets one `resync` in
+  the triggers tell of records only. A watcher that falls 256 events behind gets one `resync` in
   their place and loads again.
 - **A project has one progress number (DD-044, point 8):** `progress: {done, total, of}` on a
   derived read of `sprints`. It is done over total of the tasks in the project's plans (`of: tasks`).

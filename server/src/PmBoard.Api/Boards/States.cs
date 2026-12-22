@@ -21,19 +21,6 @@ public static class ItemState
 }
 
 /// <summary>
-/// The group an open issue stands in on a list, the first that holds: urgent, active, exploring,
-/// backlog. Every open issue is in exactly one, so a list shows it once. Urgent and exploring issues
-/// in no plan still count toward the backlog's cap (their state is backlog).
-/// </summary>
-public static class IssueGroup
-{
-    public const string Urgent = "urgent";
-    public const string Active = "active";
-    public const string Exploring = "exploring";
-    public const string Backlog = "backlog";
-}
-
-/// <summary>
 /// The one column a piece of work stands in, an issue or a plan task (DD-044: the kanban stays). The
 /// first that holds wins, in this order:
 /// <list type="number">
@@ -209,14 +196,6 @@ public sealed partial class BoardFacts
     /// <summary>Urgent, open, and work: a decision or a term is never urgent, whatever its priority says (CAP-016).</summary>
     public bool UrgentWork(Record item) => Urgent(item) && IsOpen(item) && !IsPermanent(item);
 
-    /// <summary>The group an open issue stands in (IssueGroup), or null: resolved, archived, a decision or a term.</summary>
-    public string? Group(Record item) =>
-        !IsOpen(item) || IsPermanent(item) ? null
-        : Urgent(item) ? IssueGroup.Urgent
-        : ActivePlan(item) is not null ? IssueGroup.Active
-        : Exploring(item) ? IssueGroup.Exploring
-        : IssueGroup.Backlog;
-
     /// <summary>
     /// The open plan task that carries an item: the item's own link, or the first open task whose
     /// title names it. A key deeper in a task's text keeps the item active (ActivePlan), but the task
@@ -310,8 +289,8 @@ public sealed partial class BoardFacts
         && now - touched > TimeSpan.FromDays(Exploring(item) ? Math.Max(days, ExploringExpiryDays) : days);
 
     /// <summary>
-    /// The derived fields a read adds with ?derived=true. Every record: open. An item: state, group,
-    /// plan, exploring, needsYou and questions; column, and what it rests on: task, blockers, claimed and
+    /// The derived fields a read adds with ?derived=true. Every record: open. An item: state, plan,
+    /// exploring, needsYou and questions; column, and what it rests on: task, blockers, claimed and
     /// claimUntil (when the claim lapses: no event says so). A plan: work, its tasks' columns. A
     /// project: progress, when the facts were loaded with it. <paramref name="tasks"/> are a plan's.
     /// </summary>
@@ -326,7 +305,6 @@ public sealed partial class BoardFacts
         if (item.Kind == RecordKind.Plan) o["work"] = Work(tasks ?? []);
         if (item.Kind != RecordKind.Item) return;
         o["state"] = State(item);
-        if (Group(item) is { } group) o["group"] = group;
         if (IsOpen(item) && CarryingPlan(item) is { } plan) o["plan"] = plan;
         o["exploring"] = Exploring(item);
         o["needsYou"] = NeedsYou(item);
