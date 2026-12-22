@@ -11,11 +11,9 @@
 // 18% tint and aria-current). The card reads the open key itself, so every kanban and project map
 // card shows it.
 import type { ReactNode } from 'react';
-import { Card, Chip, ProgressBar } from '@terjeballestad/bob';
-import { Ban } from 'lucide-react';
+import { Card } from '@terjeballestad/bob';
 import { useBoardCtx } from '../BoardContext';
 import { cx } from '../classes';
-import { IconText } from './IconText';
 import { KindMark, sentence, type MarkKind } from './kinds';
 import { PriorityIcon, priorityLevel } from './RowParts';
 
@@ -29,9 +27,6 @@ export interface TicketCardProps {
   title: ReactNode;
   age?: string | null;
   priority?: string | null;
-  blocked?: string | null;
-  note?: string | null;
-  progress?: { done: number; total: number };
   /** Done: 50% opacity, full under the pointer. */
   done?: boolean;
   /** More lines under the title: the project map's claim and waits-on chips. */
@@ -39,7 +34,7 @@ export interface TicketCardProps {
   onClick: () => void;
 }
 
-export function TicketCard({ id, kind, label, title, age, priority, blocked, note, progress, done, children, onClick }: TicketCardProps) {
+export function TicketCard({ id, kind, label, title, age, priority, done, children, onClick }: TicketCardProps) {
   const { openId } = useBoardCtx();
   return (
     <Card onClick={onClick} selected={openId === id} className={cx('pm-card', done && 'opacity-50 hover:opacity-100')}>
@@ -56,24 +51,6 @@ export function TicketCard({ id, kind, label, title, age, priority, blocked, not
         )}
       </div>
       <div className="pm-card-title text-item text-primary">{title}</div>
-      {(blocked || note || progress) && (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {blocked && (
-            <Chip mono tone="orange" className="pm-blocked-chip inline-flex items-center">
-              <IconText icon={Ban} label="Blocked by">{blocked}</IconText>
-            </Chip>
-          )}
-          {note && <span className="text-caption text-muted">{note}</span>}
-          {progress && (
-            <>
-              <ProgressBar value={progress.done} max={progress.total} width="auto" color="var(--bg-green)" style={{ flex: 1, minWidth: 40 }} label="Tasks done" />
-              <span className="font-mono text-tiny text-secondary">
-                {progress.done}/{progress.total}
-              </span>
-            </>
-          )}
-        </div>
-      )}
       {children}
     </Card>
   );

@@ -9,11 +9,11 @@
 // Terje accepted in the TASK-035 design pass: one OKLCH lightness and chroma (L 0.72, C 0.12), the
 // hue near each kind's 1.x colour. SB-027 settles the kind set; with fewer kinds the hues sit
 // further apart, so these values change with it.
-import { Icon, type IconComponent, type IconSize } from '@terjeballestad/bob';
+import { Icon, type IconComponent } from '@terjeballestad/bob';
 import { BookA, FlaskConical, Flame, Gavel, ListTodo, PenTool, Puzzle, SquareCheck, Telescope, Ticket, TriangleAlert } from 'lucide-react';
 import type { Item } from '../api';
 import { cx } from '../classes';
-import { ticketKind, type Board } from '../model';
+import { ticketKind } from '../model';
 
 /** Each kind's colour as classes from a fixed list (DD-037), never an inline style: `text` for the
  *  mark, `bg` for a dot. The colours are the --color-kind-* theme in app.css. The class names are
@@ -58,22 +58,12 @@ export function itemKind(item: Item | null | undefined): MarkKind | null {
   return isMarkKind(k) ? k : null;
 }
 
-/** The kind of any record by its key: an item's kind, a map's (design), a plan's. A project has none. */
-export function recordKind(b: Board, id: string): MarkKind | null {
-  const item = b.items.find((i) => i.id === id);
-  if (item) return itemKind(item);
-  if (b.designs.some((d) => d.id === id)) return 'design';
-  if (b.plans.some((p) => p.id === id)) return 'plan';
-  return null;
-}
-
-/** A kind's mark: its icon in its colour, 14px (`sm`) on cards and in the detail header, 16px (`md`)
- *  on the sidebar's nav rows. Its colour is the only colour a kind gets. */
-export function KindMark({ kind, size = 'sm' }: { kind: MarkKind | null; size?: IconSize }) {
+/** A kind's mark: its icon in its colour, 14px. Its colour is the only colour a kind gets. */
+export function KindMark({ kind }: { kind: MarkKind | null }) {
   if (!kind) return null;
   return (
     <span className={cx('pm-kind-mark inline-flex shrink-0 self-center', KIND_CLASS[kind].text)} data-kind={kind} aria-hidden>
-      <Icon icon={KIND_ICON[kind]} size={size} />
+      <Icon icon={KIND_ICON[kind]} />
     </span>
   );
 }

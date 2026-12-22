@@ -1,19 +1,20 @@
 // A record's status as one of Bob's drawn status shapes (DD-042): the shape before the id on every
-// list row, and on the kanban's column heads. A status is never an icon from the set, so it can
-// not look like a kind.
+// list row. A status is never an icon from the set, so it can not look like a kind.
 //
-// The stages map to shapes by what each stage means on a pm board:
-//   inbox                 dashed ring: not started, waiting for triage
-//   exploring, sdd, ...   ring with a pie that fills with the stage's place in the board's stages:
-//                         exploring 0 (an empty ring), sdd 1/3, planned 2/3 with 0.x's stages
-//   a plan with tasks     ring with a pie that fills with its tasks done
-//   done                  done: Bob's disc with the cut-out check, in the accent
+// An open issue shows the column the server puts it in (DD-044), as its group's header does:
+//   inbox                 dashed ring: triage has not picked it
+//   exploring             an empty ring
+//   ready                 a half pie: next up, or in an open plan
+//   progress              live: the full pie that pulses, while an agent holds it or its task runs
+//   blocked               the shape it would have if nothing held it back; the blocked chip says why
+//   done                  Bob's disc with the cut-out check, in the accent
 //   closed                canceled: the disc with the cut-out x (closed without being done)
-//   a live claim          live: the full pie that pulses, while an agent holds the ticket
-// A project (a sprint) is a ring filled by its progress, or done once it is completed.
+// A decision, a term, a map and an old record show their stage, with a pie for the stages between
+// inbox and done. A plan and a project are rings filled by their progress.
 import { StatusDot, type StatusShape } from '@terjeballestad/bob';
-import type { Item, Plan } from '../api';
-import { isOpen, taskProgress, type Board } from '../model';
+import type { Item, Plan, Task } from '../api';
+import { hasNews } from '../frame/work';
+import { COLUMN_NAME, isOpen, taskProgress, type Board } from '../model';
 import { sentence } from './kinds';
 
 export const DEFAULT_STAGES = ['inbox', 'exploring', 'sdd', 'planned', 'done'];
@@ -25,7 +26,7 @@ export interface Status {
 }
 
 /** The shape of a stage among the board's stages. */
-export function stageStatus(stage: string | undefined, stages: string[] | undefined): Status {
+export function stageStatus(stage: string | undefined, stages?: string[]): Status {
   const s = stage || 'inbox';
   if (s === 'done') return { shape: 'done', label: 'Done' };
   if (s === 'closed') return { shape: 'canceled', label: 'Closed' };
@@ -37,15 +38,35 @@ export function stageStatus(stage: string | undefined, stages: string[] | undefi
   return { shape: 'ring', progress: at < 0 ? 0 : at / open.length, label: sentence(s) };
 }
 
-/** A claim is a lease: it is live for the board's claimTtlHours after assignedAt (0.x's isClaimLive).
- *  Left out, the TTL is 0.x's default of 4 hours. Null, 0 or less means claims never expire, as in
- *  0.x and the server (BoardConfig.ClaimTtlHours). */
-export function isClaimLive(item: Item, ttlHours: number | null | undefined, now = Date.now()): boolean {
-  if (!item.assignee || !item.assignedAt) return false;
-  if (ttlHours === null) return true;
-  const ttl = ttlHours === undefined ? 4 : ttlHours;
-  if (!Number.isFinite(ttl) || ttl <= 0) return true;
-  return now - Date.parse(item.assignedAt) < ttl * 3600 * 1000;
+const NO_NEWS: Status = { shape: 'ring', progress: 0.5, label: 'In progress, no news for a day' };
+
+/** A task's shape. It pulses only while there is news of it. A task that an ended plan left undone
+ *  was dropped. */
+export function taskStatus(p: Plan, t: Task): Status {
+  switch (p.work[t.id]?.column) {
+    case 'progress':
+      return hasNews(t) ? { shape: 'live', label: 'In progress' } : NO_NEWS;
+    case 'done':
+      return { shape: 'done', label: 'Done' };
+    case undefined:
+      return { shape: 'canceled', label: 'Dropped' };
+    default:
+      return { shape: 'ring', progress: 0, label: 'Not started' };
+  }
+}
+
+/** An open issue's shape, by its column. */
+function issueStatus(b: Board, i: Item): Status {
+  if (i.claimed) return { shape: 'live', label: `Claimed by ${i.assignee}` };
+  if (i.column === 'progress') {
+    const plan = b.plans.find((p) => p.id === i.plan);
+    const task = plan?.tasks?.find((t) => t.id === i.task);
+    return plan && task ? taskStatus(plan, task) : NO_NEWS;
+  }
+  const label = COLUMN_NAME[i.column!];
+  if (i.column === 'ready' || (i.column === 'blocked' && i.plan)) return { shape: 'ring', progress: 0.5, label };
+  if (i.column === 'exploring' || (i.column === 'blocked' && i.exploring)) return { shape: 'ring', progress: 0, label };
+  return { shape: 'dashed', label };
 }
 
 function planStatus(p: Plan, stages: string[]): Status {
@@ -60,9 +81,7 @@ export function recordStatus(b: Board, id: string): Status | null {
   const stages = b.config.stages?.length ? b.config.stages : DEFAULT_STAGES;
   const item = b.items.find((i) => i.id === id);
   if (item) {
-    if (isOpen(item) && isClaimLive(item, b.config.claimTtlHours)) {
-      return { shape: 'live', label: `Claimed by ${item.assignee}` };
-    }
+    if (isOpen(item) && item.column) return issueStatus(b, item);
     return stageStatus(item.stage, stages);
   }
   const design = b.designs.find((d) => d.id === id);
@@ -83,6 +102,3 @@ export function StatusMark({ status }: { status: Status | null }) {
   if (!status) return <span className="pm-status-none inline-block size-3.5" aria-hidden />;
   return <StatusDot shape={status.shape} progress={status.progress} label={status.label} className="pm-status" />;
 }
-
-/** The status slot for a ListRow: every row of a list gets one, so the ids line up (DD-042). */
-export const rowStatus = (b: Board, id: string) => <StatusMark status={recordStatus(b, id)} />;

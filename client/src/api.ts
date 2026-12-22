@@ -2,8 +2,10 @@
 // client reads every list with ?derived=true, which adds the facts the server derives (BoardFacts in
 // server/Boards/States.cs, DD-044 point 7). Show those facts: never work them out again here.
 
-/** The groups of an open issue, in a list's order. The server puts each open issue in one. */
-export type IssueGroup = 'urgent' | 'active' | 'exploring' | 'backlog';
+/** The columns of work, left to right: what triage has not picked, what needs a session with Terje,
+ *  what waits, what can start, what runs, what is done. The server puts each issue and task in one. */
+export const COLUMNS = ['inbox', 'exploring', 'blocked', 'ready', 'progress', 'done'] as const;
+export type Column = (typeof COLUMNS)[number];
 
 /** A project's one progress number (DD-044 point 8), and what it counts. */
 export interface Progress {
@@ -48,10 +50,20 @@ export interface Item {
   exploring?: boolean;
   /** Derived: not done, not closed, not archived. */
   open: boolean;
-  /** Derived: the group it stands in; absent when it is resolved, archived, a decision or a term. */
-  group?: IssueGroup;
+  /** Triage's pick for next up, and why. A resolved issue can keep a stale one. */
+  nextUp?: { reason?: string };
+  /** Derived: the column it stands in; absent when it is closed, archived, a decision or a term. */
+  column?: Column;
   /** Derived: the open plan it works under. */
   plan?: string;
+  /** Derived: the open plan task that carries it. */
+  task?: string;
+  /** Derived: what it still waits for, its task's blockers too. */
+  blockers?: string[];
+  /** Derived: the assignee holds it now. */
+  claimed?: boolean;
+  /** Derived: when that claim lapses. No event says so. Absent on a board whose claims never lapse. */
+  claimUntil?: string;
 }
 
 export interface TestEntry {
@@ -99,6 +111,9 @@ export interface Plan {
   comments?: Comment[];
   /** Derived, as an item's: a closed plan is not open. */
   open: boolean;
+  /** Derived: each task's column, and what it waits for. A task that an ended plan left undone was
+   *  dropped, and is not here. */
+  work: Record<string, { column: Column; blockers?: string[] }>;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -174,9 +189,9 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 type ListName = 'items' | 'designs' | 'plans' | 'sprints';
 /** The derived fields of each list (the server's BoardFacts.Decorate) that this client shows. */
 export const DERIVED = {
-  items: ['open', 'group', 'plan'],
+  items: ['open', 'column', 'plan', 'task', 'blockers', 'claimed', 'claimUntil'],
   designs: ['open'],
-  plans: ['open'],
+  plans: ['open', 'work'],
   sprints: ['open', 'progress'],
 } as const satisfies Record<ListName, readonly string[]>;
 
@@ -194,5 +209,6 @@ export const api = {
   /** Only the derived fields of every record in a list. */
   derived: (slug: string, name: ListName, signal?: AbortSignal) => get<{ id: string }[]>(`/api/boards/${slug}/${name}?derived=true&fields=id,${DERIVED[name].join(',')}`, signal),
   needs: (slug: string, signal?: AbortSignal) => get<Needs>(`/api/boards/${slug}/needs`, signal),
-  eventsUrl: (slug: string) => `/api/boards/${slug}/events`,
+  /** Every board's changes, each with its board's slug. */
+  eventsUrl: '/api/events',
 };

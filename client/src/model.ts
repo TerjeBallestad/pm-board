@@ -1,16 +1,13 @@
-// How the dashboard arranges a board, ported from 0.x's dashboard/app.js: ticket kinds from title
-// prefixes, the frontier split, projects (sprints), counts and the activity feed. Read-only: nothing
-// here writes. What is open, active, exploring or in the backlog, what needs Terje and a project's
-// progress are the server's facts (DD-044 point 7; api.ts): this file reads them, with no rule of
-// its own.
-import type { BoardConfig, Comment, Design, IssueGroup, Item, Needs, Plan, Progress, Question, Sprint } from './api';
+// How the dashboard arranges a board, ported from 0.x's dashboard/app.js: ticket kinds, search, the
+// start commands and the activity feed. Read-only: nothing here writes. What is open, the column a
+// piece of work stands in, what needs Terje and a project's progress are the server's facts (DD-044
+// point 7; api.ts): this file reads them, with no rule of its own.
+import type { BoardConfig, Column, Comment, Design, Item, Needs, Plan, Progress, Question, Sprint } from './api';
 
-export const KINDS = ['research', 'probe', 'grill', 'task', 'gap'] as const;
+const KINDS = ['research', 'probe', 'grill', 'task', 'gap'] as const;
 export type Kind = (typeof KINDS)[number];
 
 // The kinds' colours are in components/kinds.tsx: DD-039 shows them only as a small mark.
-
-const HITL: ReadonlySet<string> = new Set(['grill', 'probe']);
 
 export interface Board {
   slug: string;
@@ -23,6 +20,8 @@ export interface Board {
    *  what needs Terje is unknown, which is not the same as nothing. */
   needs: Needs | null;
 }
+
+export const boardName = (b: Board) => b.config.name || b.slug;
 
 /**
  * The gap type, a research, probe or grill label, or the [research]/[probe]/[grill]/[task] title
@@ -37,17 +36,13 @@ export function ticketKind(item?: Item | null): Kind | null {
   return m ? (m[1].toLowerCase() as Kind) : null;
 }
 
-export function isHitl(kind: Kind | null): boolean {
-  return kind !== null && HITL.has(kind);
-}
-
 /** The title with the [kind] prefix removed. */
 export function displayTitle(e: { title?: string; name?: string }): string {
   return (e.title || e.name || '(untitled)').replace(/^\[(research|probe|grill|task)\]\s*/i, '');
 }
 
 /** Types with entityTypes.*.frontier = false are reference material, never work. */
-export function nonFrontierTypes(config: BoardConfig): Set<string> {
+function nonFrontierTypes(config: BoardConfig): Set<string> {
   const out = new Set<string>();
   for (const [prefix, meta] of Object.entries(config.entityTypes || {})) {
     if (meta && meta.frontier === false) out.add(String(meta.label || prefix).toLowerCase());
@@ -55,7 +50,7 @@ export function nonFrontierTypes(config: BoardConfig): Set<string> {
   return out;
 }
 
-export function isTicket(item: Item, config: BoardConfig): boolean {
+function isTicket(item: Item, config: BoardConfig): boolean {
   return item.type !== 'decision' && !nonFrontierTypes(config).has(item.type);
 }
 
@@ -66,91 +61,19 @@ export function isTicket(item: Item, config: BoardConfig): boolean {
  */
 export const isOpen = (e: { open: boolean }): boolean => e.open;
 
-/** The board's open issues: every item the server puts in a group. */
-export const openIssues = (b: Board): Item[] => b.items.filter((i) => i.group);
+/** The board's issues, open and done: every item the server puts in a column. */
+export const issues = (b: Board): Item[] => b.items.filter((i) => i.column);
+export const openIssues = (b: Board): Item[] => issues(b).filter(isOpen);
+
+/** What a column is called, everywhere Terje reads it. */
+export const COLUMN_NAME: Record<Column, string> = { inbox: 'Inbox', exploring: 'Exploring', blocked: 'Blocked', ready: 'Ready', progress: 'In progress', done: 'Done' };
 
 export function byId(items: Item[]): Map<string, Item> {
   return new Map(items.map((i) => [i.id, i]));
 }
 
-/** Blockers that still block: done, archived and unknown keys do not (the server's frontier rule). */
-export function unresolvedBlockers(item: Item, index: Map<string, Item>): string[] {
-  const blockers = Array.isArray(item.blockedBy) ? item.blockedBy : [];
-  return blockers.filter((id) => {
-    const b = index.get(id);
-    return b && isOpen(b);
-  });
-}
-
-const byUpdated = (a: { updatedAt?: string }, b: { updatedAt?: string }) =>
-  (b.updatedAt || '').localeCompare(a.updatedAt || '');
-
-export function splitByFrontier(tickets: Item[], all: Item[]) {
-  const index = byId(all);
-  const frontier: Item[] = [];
-  const blocked: Item[] = [];
-  const resolved: Item[] = [];
-  for (const t of tickets) {
-    if (!isOpen(t)) resolved.push(t);
-    else if (unresolvedBlockers(t, index).length > 0) blocked.push(t);
-    else frontier.push(t);
-  }
-  frontier.sort(byUpdated);
-  blocked.sort(byUpdated);
-  resolved.sort(byUpdated);
-  return { frontier, blocked, resolved };
-}
-
-export interface ProjectView {
-  id: string;
-  name: string;
-  destination: string;
-  open: boolean;
-  tickets: Item[];
-  sprint: Sprint;
-}
-
-/** A project is a sprint: the tickets, designs and plans that join it through sprintId. */
-export function computeProjects(b: Board): ProjectView[] {
-  const projects = b.sprints.map((s) => ({
-    id: s.id,
-    name: s.name || s.id,
-    destination: s.problemStatement || '',
-    open: isOpen(s),
-    tickets: b.items.filter((i) => i.sprintId === s.id && isTicket(i, b.config)),
-    sprint: s,
-  }));
-  projects.sort((x, y) => {
-    const ax = isOpen(x) ? 0 : 1;
-    const ay = isOpen(y) ? 0 : 1;
-    if (ax !== ay) return ax - ay;
-    return (y.sprint.createdAt || '').localeCompare(x.sprint.createdAt || '');
-  });
-  return projects;
-}
-
-/** The open projects with an open ticket or plan, or with nothing in them yet. */
-export function projectsInHand(b: Board): ProjectView[] {
-  return computeProjects(b).filter((p) => {
-    const work = [...p.tickets, ...b.plans.filter((pl) => pl.sprintId === p.id)];
-    return isOpen(p) && (!work.length || work.some(isOpen));
-  });
-}
-
 /** A project's progress in words: "8/9 tasks done". */
 export const progressWords = (p: Progress) => `${p.done}/${p.total} ${p.of} done`;
-
-export function navCounts(b: Board) {
-  const open = openIssues(b);
-  return {
-    inbox: open.filter((i) => i.stage === 'inbox').length,
-    tickets: open.length,
-    documents: b.designs.filter(isOpen).length,
-    plans: b.plans.filter(isOpen).length,
-    decisions: b.items.filter((i) => i.type === 'decision').length,
-    glossary: b.items.filter((i) => i.type === 'term').length,
-  };
-}
 
 export function matchesSearch(e: { id?: string; title?: string; name?: string }, q: string): boolean {
   if (!q) return true;
@@ -243,6 +166,8 @@ export function collectActivity(b: Board): ActivityEvent[] {
   return events.slice(0, 30);
 }
 
+export const NEEDS_UNKNOWN = 'What needs you could not load.';
+
 /** A record that waits for Terje, and why: open questions on it, or it is urgent. */
 export interface NeedsYou {
   id: string;
@@ -298,6 +223,3 @@ export function decisionGroups(decisions: Item[]) {
   groups.older = [...older];
   return groups;
 }
-
-/** An issue list's groups (Item.group), in order. */
-export const ISSUE_GROUPS: readonly IssueGroup[] = ['urgent', 'active', 'exploring', 'backlog'];

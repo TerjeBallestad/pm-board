@@ -3,16 +3,16 @@ import type { Comment, Design, Item, Plan, Sprint, TestEntry } from '../api';
 import { useBoardCtx } from '../BoardContext';
 import {
   authorAvatar,
+  boardName,
   byId,
+  COLUMN_NAME,
   displayTitle,
   findEntity,
   isOpen,
   progressWords,
-  splitByFrontier,
   startCommand,
   taskProgress,
   ticketKind,
-  unresolvedBlockers,
   type EntityKind,
 } from '../model';
 import { Avatar, Button, Chip, Icon, IconButton, SectionLabel, Tooltip } from '@terjeballestad/bob';
@@ -125,7 +125,7 @@ function useFocusTrap(id: string, closing: boolean) {
 }
 
 /**
- * The detail panel for ?open=KEY. Read-only in 1.x until the write API exists. DD-039: it floats
+ * The detail panel for ?open=KEY. It shows and changes nothing. DD-039: it floats
  * inset 8px with radius 12 and a translucent 1px border, slides 8px and fades in over 180ms, and
  * closes in 120ms. With reduced motion it opens and closes at once. It stays mounted for the
  * close, showing the record it had, then goes.
@@ -229,6 +229,8 @@ function Header({
         <span className="pm-detail-id font-mono text-id text-muted">{id}</span>
       </span>
       <Chip tone="neutral">{sentence(chip)}</Chip>
+      {/* Over Home the panel says which board the record is on: boards share ids. */}
+      {window.location.pathname === '/' && <span className="pm-detail-board text-body text-secondary">{boardName(board)}</span>}
       {sub && <span className={dimText}>{sub}</span>}
       <div className="ml-auto flex items-center gap-1.5">
         {cmd && (
@@ -264,9 +266,8 @@ function Meta({ items }: { items: [string, string | null | undefined][] }) {
 }
 
 function RefChips({ label, ids, done }: { label: string; ids: string[]; done?: (id: string) => boolean }) {
-  const { open, board } = useBoardCtx();
+  const { open } = useBoardCtx();
   if (!ids.length) return null;
-  const index = byId(board.items);
   return (
     <div className={chipsRow}>
       <span className={chipsLabel}>{label}</span>
@@ -339,13 +340,15 @@ function ItemDetail({ item }: { item: Item }) {
   const typeMeta = Object.values(board.config.entityTypes || {}).find((m) => m && String(m.label || '').toLowerCase() === item.type);
   const chip = isDecision ? 'Decision' : kind || typeMeta?.label || item.type || 'ticket';
   const index = byId(board.items);
+  // An issue says its column, as the lists do. The rest, and an issue that was closed, their stage.
+  const state = item.column && COLUMN_NAME[item.column];
   const sprint = board.sprints.find((s) => s.id === item.sprintId);
   return (
     <>
       <Header id={item.id} kind={itemKind(item)} chip={chip} sub={`updated ${relativeTime(item.updatedAt)}`} start={{ entity: item, kind: 'item' }} />
       <div className={slideBody}>
         <h1 id={TITLE_ID} className={docTitle}>{item.title}</h1>
-        <Meta items={[['Stage', item.stage], ['Priority', item.priority], ['Project', sprint ? `${sprint.id} — ${sprint.name}` : null]]} />
+        <Meta items={[state ? ['State', state] : ['Stage', item.stage], ['Priority', item.priority], ['Project', sprint ? `${sprint.id} — ${sprint.name}` : null]]} />
         {item.assignee && (
           <div className={chipsRow}>
             <span className={chipsLabel}>claimed</span>
@@ -384,7 +387,6 @@ function DesignDetail({ d }: { d: Design }) {
     .map((x) => index.get(x))
     .filter((x): x is Item => !!x)
     .sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)));
-  const frontier = new Set(splitByFrontier(linked, board.items).frontier.map((t) => t.id));
   const resolved = linked.filter((t) => !isOpen(t)).length;
   const sprint = board.sprints.find((s) => s.id === d.sprintId);
   return (
@@ -399,8 +401,7 @@ function DesignDetail({ d }: { d: Design }) {
             <div className="mt-1.5 mb-4.5 flex flex-col">
               {linked.map((t) => {
                 const done = !isOpen(t);
-                const hot = frontier.has(t.id);
-                const blockers = unresolvedBlockers(t, index);
+                const blockers = t.blockers ?? [];
                 return (
                   <button
                     key={t.id}
@@ -410,8 +411,7 @@ function DesignDetail({ d }: { d: Design }) {
                     <StatusMark status={recordStatus(board, t.id)} />
                     <span className={cardId}>{t.id}</span>
                     <span className="min-w-0 flex-1 text-body">{displayTitle(t)}</span>
-                    {!done && hot && <span className="text-micro text-muted">Frontier</span>}
-                    {!done && !hot && blockers.length > 0 && <IconText icon={Ban} label="Blocked by" className={monoDim}>{blockers.map((b) => b.replace(/^[A-Z]+-/, '')).join(' · ')}</IconText>}
+                    {blockers.length > 0 && <IconText icon={Ban} label="Blocked by" className={monoDim}>{blockers.map((b) => b.replace(/^[A-Z]+-/, '')).join(' · ')}</IconText>}
                   </button>
                 );
               })}

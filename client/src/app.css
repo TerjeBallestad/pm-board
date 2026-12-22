@@ -2,7 +2,7 @@
    one Bob text style per element (DD-038; TOKENS.md in @terjeballestad/bob). This file keeps what a
    class on an element cannot say well: the element rules, the frame's grid and how it folds on
    narrow screens, one glyph size, and the markdown body, whose HTML comes from mdToHtml.
-   A pm-* class in the components with no rule here is a hook for e2e/dashboard.spec.ts. */
+   A pm-* class in the components with no rule here is a hook for the e2e tests. */
 
 /* Tailwind without its preflight: this CSS was written against Bob's reset alone (Bob's base.css),
    as Bob's Storybook is. Bob's component classes come from the last import (DD-031). */
@@ -42,8 +42,8 @@
 }
 
 /* ── Frame: the sidebar and the content panel, and how they fold ──── */
-/* DD-039: the frame is the darkest level, and the content sits on a panel inset 8px (App.tsx).
-   There is no rail: what the 1.x rail held is the Activity view. */
+/* DD-039: the frame is the darkest level, and the content sits on a panel inset 8px
+   (frame/Shell.tsx). */
 .pm-app {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
@@ -52,16 +52,12 @@
 }
 
 /* These rules are unlayered, so they win over the utilities on the same elements. */
-@media (max-width: 1100px) {
-  .pm-pcols { grid-template-columns: 1fr 1fr; }
-}
 @media (max-width: 720px) {
   .pm-app { grid-template-columns: minmax(0, 1fr); }
   .pm-sidebar { display: none; }
   .pm-panel { margin-left: var(--panel-inset); }
-  .pm-pcols { grid-template-columns: 1fr; }
   .pm-topbar { padding: 0 12px; }
-  .pm-topbar-sub, .pm-readonly { display: none; }
+  .pm-topbar-sub { display: none; }
   .pm-slide-body { padding: 18px 16px 32px; }
 }
 
@@ -108,10 +104,6 @@
 .md-term:hover { border-bottom-style: solid; }
 .md-term-ambiguous { color: var(--text-yellow); border-bottom: 1px dashed currentColor; cursor: help; }
 
-/* BOB GAP: a ListRow with an age and no meta draws the age next to the title, since only the meta
-   has margin-left: auto. SB-041's rows have one meta, often the age: keep it on the right edge. */
-.list-row-title + .list-row-age { margin-left: auto; }
-
 /* TASK-042 (DD-043): glanceable rows, as Linear's. See components/RowParts.tsx.
    BOB GAP: ListRow has no priority slot and draws the status before the id. The id slot holds the
    id and then the status shape; the id takes the list's longest id (--pm-id-ch), so the shapes line up. */
@@ -154,21 +146,60 @@
 .pm-group-section > .pm-group { margin-bottom: 2px; }
 .pm-group-section + .pm-group-section { margin-top: 12px; }
 
-/* TASK-045: the director view (views/Director.tsx). Triage's reason follows a next-up title as
-   secondary text, 8px after it, and truncates with it. A task chip names the task, so it may be
-   wider than a label chip. */
+/* Triage's reason follows a next-up title as secondary text, 8px after it, and truncates with it.
+   A task chip names the task, so it may be wider than a label chip. */
 .pm-row-reason { margin-left: 8px; }
 .pm-chip-slot { min-width: 0; max-width: 280px; flex-shrink: 1; }
 .pm-chip-slot > .chip.pm-row-chip { max-width: 100%; }
 /* The row's chips do not shrink (Bob's row meta keeps its width), so on a narrow list the task
    chip is narrower, and the title keeps its room. */
 @container (max-width: 760px) { .pm-chip-slot { max-width: 150px; } }
-/* A project inside Projects: a lighter header with no band, its key, name, progress and board.
-   The board chip lines up with the rows' board chips: the rows end in a 32px age, 8px after. */
-.pm-subgroup { margin-top: 4px; }
-.pm-group-section + .pm-group-section.pm-subgroup { margin-top: 4px; }
-.pm-subgroup > .pm-group { height: 32px; background: transparent; }
-.pm-subgroup > .pm-group:hover { background: var(--bg-panel-hover); }
-.pm-group-extra { margin-right: 40px; }
 /* "N more": quiet, its text where the rows' ids start (12px padding, 14px priority, 8px gap). */
 .pm-more-row { padding-left: 34px; }
+
+/* ── The one frame (src/frame, DD-044) ─────────────────── */
+/* The open board's pages sit under its name: their icons start where the board's name does. */
+.nav-row.pm-page-row { padding-left: 30px; }
+/* A board at rest (no open issue, no open plan), and Activity, the quiet way to history. */
+.nav-row.pm-board-quiet:not(.nav-row-active, :hover) { color: var(--text-muted); }
+/* A board's count is what needs Terje, so it takes the state's colour (DD-039). */
+.pm-board-row .nav-row-count { color: var(--text-orange); }
+/* A project's row has two lines: its name, then where it is going. */
+.pm-rows .list-row.pm-project-row { min-height: 56px; }
+/* Progress in a column before the age, so the bars of a list line up. */
+.pm-progress { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; width: 104px; margin-left: 6px; }
+.pm-progress-n { width: 40px; text-align: right; }
+/* Plans under their project, tasks under their plan. */
+.pm-rows .list-row.pm-row-indent { padding-left: 34px; }
+.pm-rows .pm-more-row.pm-row-indent { padding-left: 56px; }
+.pm-project-block + .pm-project-block, .pm-plan-block + .pm-plan-block { margin-top: 8px; }
+.pm-project-head .md { color: var(--text-secondary); }
+.pm-project-head .md p { margin-bottom: 10px; }
+/* On a narrow list the number is enough, and the title keeps the room. */
+@container (max-width: 760px) {
+  .pm-progress { width: 44px; }
+  .pm-progress > :first-child:not(:last-child) { display: none; }
+}
+
+/* The one kanban (src/frame/Board.tsx). A column is at most DD-039's 272px, with a 12px gap. The
+   columns share the width, so all six fit at 1440 with no sideways scroll; a narrower window keeps
+   them at 240px and scrolls. The panel's content scrolls both ways, so a column's head stays at the
+   top and the sideways bar at the bottom. */
+.pm-board { display: flex; gap: var(--column-gap); align-items: flex-start; }
+.pm-board-col { flex: 1 1 0; min-width: 240px; max-width: var(--column-w); container-type: inline-size; }
+@media (min-width: 1280px) { .pm-board-col { min-width: 172px; } }
+/* A sticky box stops at its scroller's padding (.pm-content, 16px): -16px takes it to the edge. */
+.pm-board-head {
+  position: sticky; top: -16px; z-index: 1; display: flex; align-items: center; gap: 8px; height: 36px;
+  margin: 0 0 4px; padding: 0 4px; background: var(--bg-panel);
+}
+.pm-board-strip { position: sticky; top: -16px; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 36px; flex-shrink: 0; padding: 11px 0 12px; }
+.pm-board-strip-name { writing-mode: vertical-rl; }
+.pm-card-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+/* A project's name gives way, so a label, a project and a comment count share one line. */
+.pm-card-chips .chip.pm-row-chip { max-width: 100%; }
+.pm-card-chips .chip.pm-row-chip[data-chip='project'] { max-width: 134px; }
+/* In a narrow column the kind's mark is enough, and the id, the priority and the age keep one line. */
+@container (max-width: 215px) { .pm-card-label { display: none; } }
+/* The project's head stays in view when its board scrolls sideways. */
+.pm-project-head { position: sticky; left: 0; max-width: 100%; }

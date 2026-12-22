@@ -38,7 +38,5 @@ export const files = 'pl-4.5 font-mono text-caption text-secondary';
 export const section = 'mt-4.5';
 /** A row on the panel that takes the panel's hover fill under the pointer (DD-039: fill, not border). */
 export const hoverRow = 'rounded-sm hover:bg-panel-hover';
-/** A small card-like button on the panel: Bob's card edge, hover appears at once and fades out in 150ms. */
-export const cardButton = 'rounded-sm bg-card shadow-card transition-colors duration-(--dur) hover:bg-card-hover hover:duration-0';
 /** A done item: 50% opacity, full under the pointer (DD-039). */
 export const doneItem = 'opacity-50 hover:opacity-100';

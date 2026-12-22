@@ -13,9 +13,9 @@ import { Chip, Icon, ListRow, Tooltip, type ChipTone, type IconComponent } from 
 import { Ban, Box, Check, ChevronDown, Flag, Layers, Link2, ListChecks, MessageSquare } from 'lucide-react';
 import type { Design, Item, Plan } from '../api';
 import { cx } from '../classes';
-import { byId, isOpen, taskProgress, unresolvedBlockers, type ActivityEvent, type Board, type NeedsYou } from '../model';
+import { byId, taskProgress, type ActivityEvent, type Board, type NeedsYou } from '../model';
 import { KIND_CLASS, sentence } from './kinds';
-import { isClaimLive, StatusMark, recordStatus } from './status';
+import { recordStatus, StatusMark } from './status';
 
 // ---------- Priority ----------
 
@@ -94,6 +94,9 @@ export function PriorityIcon({ priority, decorative }: { priority: string | null
     </Tooltip>
   );
 }
+
+/** The empty 14px where an issue shows its priority: tasks, plans and projects have none. */
+export const noPriority = <span className="inline-block size-3.5 shrink-0" aria-hidden />;
 
 // ---------- Labels ----------
 
@@ -177,7 +180,7 @@ const commentsChip = (n: number) =>
     </RowChip>
   ) : null;
 
-const blockerChip = (blockers: string[]) =>
+export const blockerChip = (blockers: string[] = []) =>
   blockers.length ? (
     <RowChip key="blocked" kind="blocked" rank={1} tone="orange" icon={Ban} iconLabel="Blocked by" mono>
       {blockers[0]}
@@ -185,8 +188,8 @@ const blockerChip = (blockers: string[]) =>
     </RowChip>
   ) : null;
 
-const claimChip = (b: Board, item: Item) =>
-  isOpen(item) && isClaimLive(item, b.config.claimTtlHours) ? (
+const claimChip = (item: Item) =>
+  item.claimed ? (
     // The status shape after the id names the claim ("Claimed by claude"), so the flag is decorative.
     <RowChip key="claim" kind="claim" rank={1} tone="claim" icon={Flag}>
       {item.assignee}
@@ -217,18 +220,15 @@ const VERB_LABEL: Record<string, string> = { 'commented on': 'Commented', progre
 
 /** Linear's group header: a raised band, its mark, its name, a grey count. A button that folds the
  *  group. BOB GAP: Bob's SectionLabel is a plain label with no band and no fold. */
-export function GroupHeader({ name, count, mark, id, extra, open = true, onToggle, className }: { name: string; count?: number; mark?: ReactNode; id?: string; extra?: ReactNode; open?: boolean; onToggle?: () => void; className?: string }) {
+export function GroupHeader({ name, count, mark, open = true, onToggle }: { name: string; count?: number; mark?: ReactNode; open?: boolean; onToggle?: () => void }) {
   return (
-    <button type="button" className={cx('pm-group', className)} aria-expanded={open} onClick={onToggle} data-group={name}>
+    <button type="button" className="pm-group" aria-expanded={open} onClick={onToggle} data-group={name}>
       <span className={cx('pm-group-fold inline-flex text-muted', !open && 'pm-group-folded')}>
         <Icon icon={ChevronDown} />
       </span>
       {mark}
-      {/* A record's group (a project) names it by its key first, as a row does. */}
-      {id && <span className="pm-group-id shrink-0 font-mono text-id text-muted">{id}</span>}
       <span className="pm-group-name truncate text-item text-primary">{name}</span>
       {count !== undefined && <span className="pm-group-count text-body text-muted">{count}</span>}
-      {extra && <span className="pm-group-extra ml-auto flex shrink-0 items-center gap-2">{extra}</span>}
     </button>
   );
 }
@@ -241,9 +241,9 @@ export const actorChip = (ev: ActivityEvent) => (
   </RowChip>
 );
 
-const reasonChip = (word: string, tone: 'orange' | 'danger') => (
-  <RowChip key={`reason:${word}`} kind="reason" rank={1} tone={tone}>
-    {word}
+const questionChip = (
+  <RowChip key="question" kind="reason" rank={1} tone="orange">
+    Question
   </RowChip>
 );
 
@@ -260,9 +260,9 @@ export function withSecondary(title: string, text: string) {
 }
 
 /** Needs you, on Home and on a board: why the record waits for Terje, and the newest question after
- *  its title. An urgent record with no question keeps its own title. */
+ *  its title. Urgent shows as the row's red mark. */
 export const needParts = (n: NeedsYou) => ({
-  chips: [...(n.questions.length ? [reasonChip('Question', 'orange')] : []), ...(n.urgent ? [reasonChip('Urgent', 'danger')] : [])],
+  chips: n.questions.length ? [questionChip] : [],
   title: n.questions.length ? withSecondary(n.title, n.questions[0].text) : undefined,
 });
 
@@ -292,8 +292,7 @@ export function recordChips(b: Board, rec: Rec | null): ReactNode[] {
   if (!rec) return [];
   if (rec.kind === 'item') {
     const t = rec.e;
-    const blockers = isOpen(t) ? unresolvedBlockers(t, itemIndex(b.items)) : [];
-    return [labelChip(rowLabel(t).label), blockerChip(blockers), planChip(t), projectChip(b, t.sprintId), commentsChip((t.comments || []).length), claimChip(b, t)].filter(Boolean);
+    return [labelChip(rowLabel(t).label), blockerChip(t.blockers), planChip(t), projectChip(b, t.sprintId), commentsChip((t.comments || []).length), claimChip(t)].filter(Boolean);
   }
   if (rec.kind === 'plan') return [tasksChip(rec.e), projectChip(b, rec.e.sprintId)].filter(Boolean);
   return [linkedChip(rec.e), projectChip(b, rec.e.sprintId)].filter(Boolean);
@@ -314,7 +313,7 @@ export function idWithStatus(b: Board, id: string) {
   );
 }
 
-/** The board a row's record lives on, on the director view, where rows from every board meet.
+/** The board a row's record lives on, on Home, where rows from every board meet.
  *  Rank 1: it never drops on a narrow list. */
 export const boardChip = (name: string) => (
   <RowChip key="board" kind="board" rank={1} icon={Layers} iconLabel="Board">
@@ -324,7 +323,7 @@ export const boardChip = (name: string) => (
 
 /**
  * A record's row on a given board: priority, id and status, title, the chips its data gives, and
- * the age. `chips` go before the record's own chips, `after` after them (the director view puts the
+ * the age. `chips` go before the record's own chips, `after` after them (Home puts the
  * board chip last, so it sits in one place on every row). `without` names own chips to leave out.
  */
 export function BoardRecordRow({ board, id, age, done, selected, title, chips, after, without, onClick }: { board: Board; id: string; age?: string; done?: boolean; selected?: boolean; title?: ReactNode; chips?: ReactNode[]; after?: ReactNode[]; without?: string[]; onClick: () => void }) {

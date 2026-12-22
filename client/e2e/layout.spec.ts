@@ -4,7 +4,7 @@ import { withQuestion } from './db';
 
 // DD-039's layout in pm-board, on Bob 2.0's tokens, with 2.1's selected state and IconButton
 // (DD-041): the frame and the inset panel, no rail, the kanban's columns, the floating detail
-// panel and its motion, quick open, kind marks, done items and reduced motion. Values are read
+// panel and its motion, search, kind marks, done items and reduced motion. Values are read
 // from the computed style, so a token that stops resolving (Bob 2.0 removed many) fails here too.
 //
 // ## Verified red-green: 2026-11-30 (Bob 2.0) — seven breaks at once fail all seven tests, each at
@@ -33,7 +33,7 @@ import { withQuestion } from './db';
 
 const B = '/e2e';
 
-// SB-002 has a question, so the Activity view has a Needs you section.
+// SB-002 has a question, so the board's front page has a Needs you section.
 test.beforeEach(({ page }) => withQuestion(page));
 
 /** The kanban card whose own id is this key (another card can name it as a blocker). */
@@ -63,19 +63,22 @@ async function expectKindIcon(mark: Locator, px: number, color: string) {
   await expect(svg).toHaveCSS('stroke', color);
 }
 
-test('the sidebar search hovers with a fill, and the Activity row says what its count is', async ({ page }) => {
-  await page.goto(`${B}/tickets`);
-  const search = page.locator('.pm-sidebar > button', { hasText: 'Search' });
+test('the sidebar search hovers with a fill, and a board row says what its count is', async ({ page }) => {
+  await page.goto(`${B}/issues`);
+  const search = page.locator('.pm-sidebar').getByRole('button', { name: 'Search' });
   const rest = await css(search, 'background-color');
   await search.hover();
   await expect(search).not.toHaveCSS('background-color', rest);
-  // SB-038: the Activity row's count in words, in Bob's Tooltip after the rail delay.
-  await page.locator('.pm-nav button', { hasText: 'Activity' }).hover();
+  // SB-038: the board row's count in words, in Bob's Tooltip after the rail delay. The count is
+  // what needs Terje, in the state's orange.
+  const row = page.locator('.pm-board-row', { hasText: 'E2E Board' });
+  await expect(row.locator('.nav-row-count')).toHaveCSS('color', 'rgb(240, 136, 62)');
+  await row.hover();
   await expectTooltip(page, '1 needs you');
 });
 
 test('the content sits on a panel inset 8px in the frame, with no divider and no rail', async ({ page }) => {
-  await page.goto(`${B}/tickets`);
+  await page.goto(B);
   const panel = page.locator('.pm-panel');
   await expect(panel).toBeVisible();
   await expect(page.locator('.pm-app')).toHaveCSS('background-color', 'rgb(15, 15, 18)');
@@ -89,10 +92,10 @@ test('the content sits on a panel inset 8px in the frame, with no divider and no
   await expect(page.locator('.pm-sidebar')).toHaveCSS('border-right-width', '0px');
   await expect(page.locator('.pm-rail')).toHaveCount(0);
   await expect(page.locator('.pm-topbar')).toHaveCSS('height', '44px');
-  // What the rail held is a view in the sidebar.
-  await page.locator('.pm-nav').getByText('Activity').click();
+  // What the rail held: what needs Terje is on the front page, and the rest is Activity.
+  await expect(page.locator('.pm-group-section', { has: page.locator('> .pm-group[data-group="Needs you"]') })).toContainText('SB-002');
+  await page.locator('.pm-board-pages').getByText('Activity').click();
   await expect(page).toHaveURL(/\/e2e\/activity$/);
-  await expect(page.locator('.pm-needs')).toContainText('SB-002');
   // A row names the record, who did what as a chip (TASK-042), and its age; what was said is on hover.
   const row = page.locator('.pm-activity .list-row', { hasText: 'SB-001' });
   await expect(row.locator('.list-row-title')).toHaveText('Wire the frontier');
@@ -103,18 +106,29 @@ test('the content sits on a panel inset 8px in the frame, with no divider and no
   expect(Math.round(rb.x + rb.width - (ab.x + ab.width))).toBe(12);
   await row.locator('.pm-row-hint').hover();
   await expectTooltip(page, 'First note');
-  // No help line in the top bar: the count is on the Needs you section.
+  // No help line in the top bar.
   await expect(page.locator('.pm-topbar-sub')).toHaveCount(0);
   await expect(page.locator('.pm-activity .list-row').first()).toBeVisible();
 });
 
-test('kanban columns are 272px with a 12px gap, and lists use the full panel width', async ({ page }) => {
-  await page.goto(`${B}/tickets`);
-  const column = page.locator('.pm-column').first();
+/** The issues with one in each of the six columns. */
+async function sixColumns(page: Page) {
+  await page.route('**/api/boards/e2e/items?derived=true', async (route) => {
+    const items = await (await route.fetch()).json();
+    const at = new Date().toISOString();
+    const item = (id: string, column: string) => ({ id, type: 'issue', stage: 'inbox', title: 'A title of some words, long enough to take two lines', priority: 'high', labels: ['research'], blockedBy: [], createdAt: at, updatedAt: at, open: true, column });
+    await route.fulfill({ json: [...items, item('SB-1001', 'ready'), { ...item('SB-1002', 'progress'), assignee: 'claude', assignedAt: at, claimed: true }, { ...item('SB-1003', 'done'), stage: 'done', open: false, doneAt: at }] });
+  });
+}
+const scrolls = (page: Page) => page.locator('.pm-content').evaluate((el) => el.scrollWidth > el.clientWidth);
+
+test('kanban columns are at most 272px with a 12px gap, and lists use the full panel width', async ({ page }) => {
+  await page.goto(`${B}/issues?view=board`);
+  const column = page.locator('.pm-board-col').first();
   await expect(column).toBeVisible();
   expect((await column.boundingBox())!.width).toBe(272);
-  await expect(page.locator('.pm-kanban')).toHaveCSS('column-gap', '12px');
-  await page.goto(`${B}/inbox`);
+  await expect(page.locator('.pm-board')).toHaveCSS('column-gap', '12px');
+  await page.goto(`${B}/issues?view=list`);
   const content = page.locator('.pm-content');
   const row = page.locator('.pm-content .list-row').first();
   await expect(row).toBeVisible();
@@ -122,8 +136,27 @@ test('kanban columns are 272px with a 12px gap, and lists use the full panel wid
   expect(r.width).toBe(c.width - 32); // the content's 16px padding each side
 });
 
+test('all six columns fit at 1440 with no sideways scroll; a narrow window scrolls them', async ({ page }) => {
+  await sixColumns(page);
+  await page.goto(`${B}/issues?view=board`);
+  const columns = page.locator('.pm-board-col');
+  await expect(columns).toHaveCount(6);
+  expect(await scrolls(page)).toBe(false);
+  // The last column ends inside the panel, and nothing in a card is cut off or leaves it.
+  const content = (await page.locator('.pm-content').boundingBox())!;
+  const last = (await columns.last().boundingBox())!;
+  expect(last.x + last.width).toBeLessThanOrEqual(content.x + content.width - 16);
+  const cut = await page.locator('.pm-board .pm-card').evaluateAll((cards) => cards.filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.textContent));
+  expect(cut).toEqual([]);
+  // The id, the priority and the age stay on one line.
+  for (const id of ['SB-1001', 'SB-1002']) expect((await cardOf(page, id).locator('> div').first().boundingBox())!.height).toBeLessThan(24);
+  await page.setViewportSize({ width: 900, height: 900 });
+  expect(await scrolls(page)).toBe(true);
+  expect((await columns.first().boundingBox())!.width).toBe(240);
+});
+
 test('a card shows its kind as its 14px icon in the kind colour, with a grey id, and hovers with a fill', async ({ page }) => {
-  await page.goto(`${B}/tickets`);
+  await page.goto(`${B}/issues?view=board`);
   const card = cardOf(page, 'SB-002');
   const mark = card.locator('.pm-kind-mark');
   await expect(mark).toHaveAttribute('data-kind', 'grill');
@@ -144,18 +177,20 @@ test('a card shows its kind as its 14px icon in the kind colour, with a grey id,
 });
 
 test('a done card is at 50% opacity, and full under the pointer', async ({ page }) => {
-  await page.goto(`${B}/tickets`);
-  const done = page.locator('.pm-column', { has: page.locator('.pm-column-title', { hasText: 'Done' }) }).locator('.pm-card').first();
+  await page.goto(`${B}/issues?view=board`);
+  await page.locator('[data-column="done"]').click();
+  const done = page.locator('[data-column="done"] .pm-card').first();
   await expect(done).toHaveCSS('opacity', '0.5');
   await done.hover();
   await expect(done).toHaveCSS('opacity', '1');
   await page.goto(`${B}/project/SPRINT-001`);
-  const resolved = page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: 'Resolved' }) }).locator('.pm-card').first();
-  await expect(resolved).toHaveCSS('opacity', '0.5');
+  await page.locator('[data-column="done"]').click();
+  // A done plan task, as a done issue.
+  await expect(cardOf(page, 'TASK-001')).toHaveCSS('opacity', '0.5');
 });
 
 test('the detail panel floats inset 8px, slides in over 180ms and out over 120ms', async ({ page }) => {
-  await page.goto(`${B}/tickets?open=SB-002`);
+  await page.goto(`${B}/issues?view=board&open=SB-002`);
   const panel = page.locator('.pm-slide');
   await expect(panel).toBeVisible();
   // The scrim fades in over 150ms, as it fades out.
@@ -193,27 +228,22 @@ test('the detail panel floats inset 8px, slides in over 180ms and out over 120ms
 });
 
 test('every nav row has its 16px outline icon in the label colour; the active row keeps the outline', async ({ page }) => {
-  await page.goto(`${B}/inbox`);
+  await page.goto(`${B}/issues`);
   const rows = page.locator('.pm-sidebar .nav-row');
-  // Eight views, one project, five kinds.
-  await expect(rows).toHaveCount(14);
+  // Home and Search, the two boards, and the open board's five pages.
+  await expect(rows).toHaveCount(9);
   for (const row of await rows.all()) await expectOutlineIcon(row.locator('.nav-row-icon svg.icon'), 16);
-  // A view's icon takes its row's colour: grey at rest, the primary text on the active row.
-  const inbox = page.locator('.pm-nav .nav-row', { hasText: 'Inbox' });
-  await expect(inbox).toHaveClass(/nav-row-active/);
-  await expect(inbox.locator('svg.icon')).toHaveCSS('color', await css(inbox, 'color'));
-  await expect(inbox.locator('svg.icon')).toHaveCSS('color', 'rgb(230, 231, 234)');
-  const tickets = page.locator('.pm-nav .nav-row', { hasText: 'Tickets' });
-  await expect(tickets.locator('svg.icon')).toHaveCSS('color', 'rgb(158, 159, 162)');
+  // An icon takes its row's colour: grey at rest, the primary text on the active row.
+  const issues = page.locator('.pm-board-pages .nav-row', { hasText: 'Issues' });
+  await expect(issues).toHaveClass(/nav-row-active/);
+  await expect(page.locator('.pm-sidebar .nav-row-active')).toHaveCount(1);
+  await expect(issues.locator('svg.icon')).toHaveCSS('color', await css(issues, 'color'));
+  await expect(issues.locator('svg.icon')).toHaveCSS('color', 'rgb(230, 231, 234)');
+  const projects = page.locator('.pm-board-pages .nav-row', { hasText: 'Projects' });
+  await expect(projects.locator('svg.icon')).toHaveCSS('color', 'rgb(158, 159, 162)');
   // The icon sits 6px from its label.
-  const [icon, label] = [(await inbox.locator('.nav-row-icon').boundingBox())!, (await inbox.locator('.nav-row-label').boundingBox())!];
+  const [icon, label] = [(await issues.locator('.nav-row-icon').boundingBox())!, (await issues.locator('.nav-row-label').boundingBox())!];
   expect(label.x - (icon.x + icon.width)).toBe(6);
-  // A kind row's icon is the kind mark, in the kind's colour, also when the row is active.
-  const research = page.locator('.pm-sidebar .nav-row', { hasText: 'Research' });
-  await expectKindIcon(research.locator('.pm-kind-mark'), 16, 'rgb(123, 164, 240)');
-  await research.click();
-  await expect(research).toHaveClass(/nav-row-active/);
-  await expectKindIcon(research.locator('.pm-kind-mark'), 16, 'rgb(123, 164, 240)');
 });
 
 // TASK-042 (DD-043): the status shape sits after the id; ListRow's status slot holds the priority.
@@ -239,14 +269,15 @@ async function expectIdsInLine(rows: Locator) {
 }
 
 test('every list row shows its stage as a status shape, and the ids stay in line', async ({ page }) => {
-  // Inbox: not started, a dashed ring in the meta grey.
-  await page.goto(`${B}/inbox`);
+  // Issues: the open states, all in the meta grey; the inbox is a dashed ring, not started.
+  await page.goto(`${B}/issues`);
   const inboxRows = page.locator('.pm-content .list-row');
   await expectIdsInLine(inboxRows);
   for (const row of await inboxRows.all()) {
-    await expect(statusOf(row)).toHaveClass(/status-shape-dashed/);
     await expect(statusOf(row)).toHaveCSS('color', MUTED);
   }
+  await expect(statusOf(rowOf(page, 'SB-001'))).toHaveClass(/status-shape-dashed/);
+  await expect(statusOf(rowOf(page, 'SB-002'))).toHaveAttribute('data-progress', '0');
   // Activity mixes stages, with a done ticket (SB-004) and a plan: its ids still line up.
   await page.goto(`${B}/activity`);
   const activity = page.locator('.pm-activity .list-row');
@@ -255,19 +286,21 @@ test('every list row shows its stage as a status shape, and the ids stay in line
   await expect(statusOf(sb4)).toHaveClass(/status-shape-done/);
   await expect(statusOf(sb4)).toHaveAttribute('aria-label', 'Done');
   await expect(statusOf(sb4)).toHaveCSS('color', ACCENT);
-  const sb2 = page.locator('.pm-needs .list-row', { hasText: 'SB-002' });
+  await page.goto(B);
+  const sb2 = page.locator('.pm-overview .list-row', { hasText: 'SB-002' });
   await expect(statusOf(sb2)).toHaveClass(/status-shape-ring/);
   await expect(statusOf(sb2)).toHaveAttribute('data-progress', '0');
   await expect(statusOf(sb2)).toHaveAttribute('aria-label', 'Exploring');
-  // A plan's ring fills with its tasks: one of two done.
-  await page.goto(`${B}/plans`);
+  // A plan's ring fills with its tasks: one of two done. Its project's ring too.
+  await page.goto(`${B}/projects`);
+  await expect(statusOf(rowOf(page, 'SPRINT-001'))).toHaveAttribute('data-progress', '0.5');
   const plan = page.locator('.pm-content .list-row', { hasText: 'PLAN-001' });
   await expect(statusOf(plan)).toHaveClass(/status-shape-ring/);
   await expect(statusOf(plan)).toHaveAttribute('data-progress', '0.5');
-  // A map in sdd: a third of the way through the open stages after inbox.
-  await page.goto(`${B}/documents`);
-  const map = page.locator('.pm-content .list-row', { hasText: 'SDD-001' });
-  await expect(statusOf(map)).toHaveAttribute('data-progress', String(1 / 3));
+  // A map in sdd: a third of the way through the open stages after inbox. Search shows it.
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.locator('.pm-qo-input').fill('SDD-001');
+  await expect(statusOf(page.locator('.pm-qo-row'))).toHaveAttribute('data-progress', String(1 / 3));
   // A done row: the done mark in the accent, the row at 50%, and no strike line.
   await page.goto(`${B}/archive`);
   const old = page.locator('.pm-content .list-row', { hasText: 'SB-009' });
@@ -277,57 +310,40 @@ test('every list row shows its stage as a status shape, and the ids stay in line
   await expect(old.locator('.list-row-title')).toHaveCSS('text-decoration-line', 'none');
 });
 
-test('the kanban column heads show their stage shapes', async ({ page }) => {
-  await page.goto(`${B}/tickets`);
-  const head = (name: string) => page.locator('.pm-column', { has: page.locator('.pm-column-title', { hasText: name }) }).locator('svg.pm-column-status');
-  await expect(head('Inbox')).toHaveClass(/status-shape-dashed/);
-  await expect(head('Exploring')).toHaveAttribute('data-progress', '0');
-  await expect(head('Sdd')).toHaveAttribute('data-progress', String(1 / 3));
-  await expect(head('Planned')).toHaveAttribute('data-progress', String(2 / 3));
-  await expect(head('Done')).toHaveClass(/status-shape-done/);
-  await expect(head('Done')).toHaveCSS('color', ACCENT);
-  for (const name of ['Inbox', 'Exploring', 'Sdd', 'Planned', 'Done']) expect((await head(name).boundingBox())!.width).toBe(14);
-});
-
-test('the project map column heads show their shapes: frontier ring, blocked dashed, resolved done', async ({ page }) => {
-  await page.goto(`${B}/project/SPRINT-001`);
-  const head = (name: string) => page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: name }) }).locator('svg.pm-pcol-status');
-  await expect(head('Frontier')).toHaveClass(/status-shape-ring/);
-  await expect(head('Blocked')).toHaveClass(/status-shape-dashed/);
-  await expect(head('Resolved')).toHaveClass(/status-shape-done/);
-  await expect(head('Resolved')).toHaveCSS('color', ACCENT);
-  for (const name of ['Frontier', 'Blocked', 'Resolved']) expect((await head(name).boundingBox())!.width).toBe(14);
-  // The top bar's project key opens the project; its arrow icon sits 6px from the key (DD-042).
-  const key = page.locator('.pm-topbar button', { hasText: 'SPRINT-001' });
-  await expectOutlineIcon(key.locator('svg.icon'), 14);
-  await expect(key).toHaveCSS('column-gap', '6px');
+test('the kanban column heads show their marks', async ({ page }) => {
+  await sixColumns(page);
+  await page.goto(`${B}/issues?view=board`);
+  const mark = (name: string) => page.locator(`[data-column="${name}"] .pm-board-head > svg.pm-group-mark`);
+  await expect(mark('inbox')).toHaveClass(/status-shape-dashed/);
+  await expect(mark('exploring')).toHaveAttribute('data-progress', '0');
+  await expect(mark('blocked')).toHaveClass(/lucide-ban/);
+  await expect(mark('ready')).toHaveClass(/lucide-arrow-right/);
+  await expect(mark('progress')).toHaveClass(/status-shape-live/);
+  await expect(mark('done')).toHaveClass(/status-shape-done/);
+  await expect(mark('done')).toHaveCSS('color', ACCENT);
+  for (const name of ['inbox', 'exploring', 'blocked', 'ready', 'progress', 'done']) expect((await mark(name).boundingBox())!.width, name).toBe(14);
 });
 
 test("the board's other marks are Lucide icons at 14px in their label's colour", async ({ page }) => {
   // Blocked: Ban, in the blocked chip's orange, on a card. An inbox row says it on hover (SB-041).
-  await page.goto(`${B}/tickets`);
+  await page.goto(`${B}/issues?view=board`);
   const ORANGE = 'rgb(240, 136, 62)';
   const chipBan = cardOf(page, 'SB-003').locator('.chip').getByRole('img', { name: 'Blocked by' });
   await expectOutlineIcon(chipBan, 14);
   await expect(chipBan).toHaveClass(/lucide-ban/);
   await expect(chipBan).toHaveCSS('color', ORANGE);
-  // The 14px icon does not grow the chip: it keeps a mono chip's 18px.
-  expect((await cardOf(page, 'SB-003').locator('.chip').boundingBox())!.height).toBe(18);
-  // The sidebar's live mark is Bob's live shape once the event stream is open.
-  await expect(page.locator('[data-live="true"] svg.status-shape-live')).toHaveAttribute('aria-label', 'Live');
+  // The 14px icon does not grow the chip: it is a row chip, 22px.
+  expect((await cardOf(page, 'SB-003').locator('.chip[data-chip="blocked"]').boundingBox())!.height).toBe(22);
+  // With the event stream open the top bar says nothing: live is the normal state.
+  await expect(page.locator('[data-live="true"]')).toBeVisible();
+  await expect(page.locator('.pm-offline')).toHaveCount(0);
   // An inbox row says it in its blocked chip (TASK-042): Ban in the chip's orange, then the key.
-  await page.goto(`${B}/inbox`);
+  await page.goto(`${B}/issues`);
   const blocked = page.locator('.pm-content .list-row', { hasText: 'Blocked work' }).locator('.pm-row-chip[data-chip="blocked"]');
   await expect(blocked).toHaveText('SB-002');
   const rowBan = blocked.getByRole('img', { name: 'Blocked by' });
   await expectOutlineIcon(rowBan, 14);
   await expect(rowBan).toHaveCSS('color', ORANGE);
-  // Resolved: Check in the kind word's grey on the project map's resolved cards.
-  await page.goto(`${B}/project/SPRINT-001`);
-  const resolved = page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: 'Resolved' }) }).locator('.pm-card').first();
-  const check = resolved.locator('.pm-card-label').getByRole('img', { name: 'Resolved' });
-  await expectOutlineIcon(check, 14);
-  await expect(check).toHaveCSS('color', MUTED);
 });
 
 test('an Activity event on a done record fades to 72%, and to full under the pointer', async ({ page }) => {
@@ -350,19 +366,22 @@ test('an Activity event on a done record fades to 72%, and to full under the poi
   await expect(faded).toHaveCSS('opacity', '1');
 });
 
-test("the sidebar's mark is a dashed ring named Not connected while the event stream is closed", async ({ page }) => {
-  await page.route('**/api/boards/e2e/events', (route) => route.abort());
-  await page.goto(`${B}/tickets`);
+test('the top bar says Not connected, with a dashed ring, while the event stream is closed', async ({ page }) => {
+  await page.route('**/api/events', (route) => route.abort());
+  await page.goto(`${B}/issues?view=board`);
   await expect(page.locator('.pm-card').first()).toBeVisible();
-  const mark = page.locator('[data-live="false"] svg.pm-live-status');
-  await expect(mark).toHaveClass(/status-shape-dashed/);
-  await expect(mark).toHaveAttribute('aria-label', 'Not connected');
-  await expect(mark).toHaveCSS('color', MUTED);
+  const mark = page.locator('[data-live="false"] .pm-offline');
+  await expect(mark).toHaveText('Not connected');
+  await expect(mark.locator('svg.status-shape')).toHaveClass(/status-shape-dashed/);
+  await expect(mark.locator('svg.status-shape')).toHaveCSS('color', MUTED);
+  // Home says it too.
+  await page.goto('/');
+  await expect(page.locator('[data-live="false"] .pm-offline')).toBeVisible();
   await expect(page.locator('[data-live="true"]')).toHaveCount(0);
 });
 
 // DD-041: the record open in the detail panel shows as selected where it sits: Bob's 18% selection
-// tint and aria-current, on the kanban, in a list and on the project map. The tint is a background
+// tint and aria-current, on the kanban, in a list and on a project's page. The tint is a background
 // image over the card or row fill, so hover keeps it.
 const TINT = 'linear-gradient(rgba(123, 131, 235, 0.18), rgba(123, 131, 235, 0.18))';
 async function expectSelected(l: Locator) {
@@ -383,7 +402,7 @@ async function expectOnlySelected(page: Page, l: Locator, id: string) {
 const rowOf = (page: Page, id: string) => page.locator('.pm-content .list-row', { has: page.locator('.list-row-id', { hasText: new RegExp(`^${id}$`) }) });
 
 test('the open record is selected on the kanban, and only while it is open', async ({ page }) => {
-  await page.goto(`${B}/tickets?open=SB-002`);
+  await page.goto(`${B}/issues?view=board&open=SB-002`);
   await expect(page.locator('.pm-slide')).toBeVisible();
   await expectOnlySelected(page, cardOf(page, 'SB-002'), 'SB-002');
   await expectNotSelected(cardOf(page, 'SB-001'));
@@ -393,15 +412,13 @@ test('the open record is selected on the kanban, and only while it is open', asy
 });
 
 test('the open record is selected in each list, and moves with the open key', async ({ page }) => {
-  await page.goto(`${B}/inbox?open=SB-001`);
+  await page.goto(`${B}/issues?open=SB-001`);
   await expectOnlySelected(page, rowOf(page, 'SB-001'), 'SB-001');
   await expectNotSelected(rowOf(page, 'SB-003'));
-  await page.goto(`${B}/inbox?open=SB-003`);
+  await page.goto(`${B}/issues?open=SB-003`);
   await expectOnlySelected(page, rowOf(page, 'SB-003'), 'SB-003');
   await expectNotSelected(rowOf(page, 'SB-001'));
-  await page.goto(`${B}/documents?open=SDD-001`);
-  await expectOnlySelected(page, rowOf(page, 'SDD-001'), 'SDD-001');
-  await page.goto(`${B}/plans?open=PLAN-001`);
+  await page.goto(`${B}/projects?open=PLAN-001`);
   await expectOnlySelected(page, rowOf(page, 'PLAN-001'), 'PLAN-001');
   // Decision rows are built by hand, with Bob's list-row-selected class.
   await page.goto(`${B}/decisions?open=DD-001`);
@@ -423,26 +440,21 @@ test('Activity shows a record once, at its newest event, and selects that row', 
   await expect(rows.locator('.pm-row-chip[data-chip="actor"]').getByRole('img', { name: 'Progressed' })).toHaveCount(1);
   await page.goto(`${B}/activity?open=PLAN-001`);
   await expectOnlySelected(page, rows, 'PLAN-001');
-  // A record with a needs-you row: that row is the one.
-  await page.goto(`${B}/activity?open=SB-002`);
-  await expectOnlySelected(page, page.locator('.pm-needs .list-row', { hasText: 'SB-002' }), 'SB-002');
+  // On the overview a record has one row, whichever section it is in.
+  await page.goto(`${B}?open=SB-002`);
+  await expectOnlySelected(page, page.locator('.pm-overview .list-row', { hasText: 'SB-002' }), 'SB-002');
 });
 
-test('the open record is selected on the project map: its card, or its button in the strips', async ({ page }) => {
-  await page.goto(`${B}/project/SPRINT-001?open=SB-001`);
-  const frontier = page.locator('.pm-pcol', { has: page.locator('.pm-pcol-title', { hasText: 'Frontier' }) });
-  const card = (id: string) => frontier.locator('.pm-card', { has: page.locator('.pm-card-id', { hasText: new RegExp(`^${id}$`) }) });
-  await expectOnlySelected(page, card('SB-001'), 'SB-001');
-  await expectNotSelected(card('SB-002'));
-  // The strip buttons are built by hand, with Bob's card-selected class.
-  await page.goto(`${B}/project/SPRINT-001?open=SDD-001`);
-  await expectOnlySelected(page, page.locator('.pm-exec-strip button', { hasText: 'SDD-001' }), 'SDD-001');
-  await page.goto(`${B}/project/SPRINT-001?open=PLAN-001`);
-  await expectOnlySelected(page, page.locator('.pm-exec-strip button', { hasText: 'PLAN-001' }), 'PLAN-001');
+test("the open record is selected on a project's page, on its board and in its list", async ({ page }) => {
+  await page.goto(`${B}/project/SPRINT-001?view=board&open=SB-001`);
+  await expectOnlySelected(page, cardOf(page, 'SB-001'), 'SB-001');
+  await expectNotSelected(cardOf(page, 'SB-002'));
+  await page.goto(`${B}/project/SPRINT-001?view=list&open=PLAN-001`);
+  await expectOnlySelected(page, rowOf(page, 'PLAN-001'), 'PLAN-001');
 });
 
-test('quick open fades in from 98% scale, and the selected row takes the selected fill', async ({ page }) => {
-  await page.goto(`${B}/tickets`);
+test('the search fades in from 98% scale, and the selected row takes the selected fill', async ({ page }) => {
+  await page.goto(`${B}/issues?view=board`);
   await expect(page.locator('.pm-card').first()).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
   const box = page.locator('.pm-qo');
@@ -454,7 +466,7 @@ test('quick open fades in from 98% scale, and the selected row takes the selecte
 
 test('with reduced motion the panels open and close at once', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto(`${B}/tickets?open=SB-001`);
+  await page.goto(`${B}/issues?view=board&open=SB-001`);
   const panel = page.locator('.pm-slide');
   await expect(panel).toHaveCSS('animation-name', 'none');
   // No close animation: the panel never carries data-closing.
@@ -488,7 +500,7 @@ test('reading text sits in a column of at most 700px, on a wide panel and in a c
 
 test('no text in any main view is 700', async ({ page }) => {
   const heavy: Record<string, string[]> = {};
-  for (const path of ['/', `${B}/tickets`, `${B}/inbox`, `${B}/activity`, `${B}/glossary`, `${B}/project/SPRINT-001`, `${B}/tickets?open=SB-001`, `${B}/tickets?open=SPRINT-001`, `${B}/plans?open=PLAN-001`]) {
+  for (const path of ['/', B, `${B}/issues?view=board`, `${B}/issues?view=list`, `${B}/projects`, `${B}/activity`, `${B}/glossary`, `${B}/project/SPRINT-001`, `${B}/project/SPRINT-001?view=list`, `${B}/issues?open=SB-001`, `${B}/issues?open=SPRINT-001`, `${B}/projects?open=PLAN-001`]) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     if (path.includes('PLAN-001')) {
@@ -507,7 +519,7 @@ test('no text in any main view is 700', async ({ page }) => {
 });
 
 test('kind and priority words are in sentence case wherever they label something', async ({ page }) => {
-  await page.goto(`${B}/inbox`);
+  await page.goto(`${B}/issues`);
   // TASK-042: an inbox row's label is a chip; its priority is named on the mark.
   const sb1 = page.locator('.pm-content .list-row', { hasText: 'Wire the frontier' });
   await expect(sb1.locator('.pm-row-chip[data-chip="label"]')).toHaveText('Task');
@@ -515,6 +527,6 @@ test('kind and priority words are in sentence case wherever they label something
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('.pm-qo-input').fill('SB-002');
   await expect(page.locator('.pm-qo-row').first()).toContainText('Grill');
-  await page.goto(`${B}/tickets?open=SB-001`);
+  await page.goto(`${B}/issues?open=SB-001`);
   await expect(page.locator('.pm-slide .chip').first()).toHaveText('Task');
 });

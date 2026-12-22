@@ -11,8 +11,7 @@ import { expect, test, type Page } from '@playwright/test';
 //   the view and the element in the message, while test/bob-text-styles.test.mjs stays green:
 //   Frame's project progress as cx(monoDim, 'shrink-0 text-caption') (two styles, every board
 //   view); Detail's task status as cx('... font-mono text-tiny', 'font-sans', ...) (the plan with
-//   its tasks). And the scan checks that each view is there: the project map's card titles as
-//   `text-body` fail 'project map card titles'.
+//   its tasks). And the scan checks that each view is there: card titles as `text-body` fail their count.
 
 const B = '/e2e';
 
@@ -58,20 +57,22 @@ test('no element in any view has two text styles, or a type class next to one', 
     await expect(page.locator(ready).first()).toBeVisible();
   };
 
-  await go('/', '.pm-boards >> text=E2E Board');
-  await count('home date', '.pm-topbar .pm-date.text-heading');
-  await count('home summary', '.pm-summary.text-base');
+  await go('/', '.pm-overview');
+  await count('home title', '.pm-topbar .text-heading');
+  await count('home summary', '.pm-summary.text-title');
+  await count('home project progress', '.pm-project-row .font-mono.text-tiny');
   await visit('home');
 
-  await go(`${B}/tickets`, '.pm-kanban');
-  await count('kanban column titles', '.pm-column-title.text-heading');
-  await count('sidebar project progress', '.pm-projects .font-mono.text-tiny');
-  await count('kanban card titles', '.pm-column .pm-card-title.text-item');
-  await visit('tickets');
+  await go(B, '.pm-overview');
+  await visit('front page');
+  await go(`${B}/issues?view=board`, '.pm-board');
+  await count('kanban column titles', '.pm-board-head .text-item');
+  await count('kanban strips', '.pm-board-strip-name.text-body');
+  await count('kanban card titles', '.pm-board .pm-card-title.text-item');
+  await visit('issues board');
   for (const [view, ready] of [
-    ['inbox', 'text=SB-001'],
-    ['documents', 'text=Widget layout'],
-    ['plans', 'text=Build the widget'],
+    ['issues?view=list', 'text=SB-001'],
+    ['projects', 'text=Build the widget'],
     ['decisions', 'text=Widgets are square'],
     ['glossary', 'text=A small square thing on the board.'],
   ]) {
@@ -88,18 +89,18 @@ test('no element in any view has two text styles, or a type class next to one', 
   await expect(page.getByText('Old body text.')).toBeVisible();
   await visit('archive, a row open');
 
-  await go(`${B}/project/SPRINT-001`, '.pm-strip');
-  await count('project map card titles', '.pm-pcol .pm-card-title.text-item');
-  await count('project map labels', '.pm-exec-strip .text-label');
-  await visit('project map');
-  await go(`${B}/project/SPRINT-001?mode=board`, '.pm-kanban');
+  await go(`${B}/project/SPRINT-001?view=board`, '.pm-board');
+  await count('project title', '.pm-project-head h1.text-display');
+  await count('project card titles', '.pm-board .pm-card-title.text-item');
   await visit('project board');
+  await go(`${B}/project/SPRINT-001?view=list`, '.pm-plan-block');
+  await visit('project list');
 
   for (const id of ['SB-001', 'DD-001', 'SDD-001', 'SPRINT-001', 'NOPE-1']) {
-    await go(`${B}/tickets?open=${id}`, '.pm-slide');
+    await go(`${B}/issues?open=${id}`, '.pm-slide');
     await visit(`detail ${id}`);
   }
-  await go(`${B}/plans?open=PLAN-001`, '.pm-slide');
+  await go(`${B}/projects?open=PLAN-001`, '.pm-slide');
   await page.locator('.pm-slide summary', { hasText: 'Context' }).click();
   await page.getByText('Task 1: make it').click();
   await expect(page.locator('.pm-slide')).toContainText('made it');
@@ -107,14 +108,13 @@ test('no element in any view has two text styles, or a type class next to one', 
   await count('detail title', '.pm-slide h1.text-display');
   await visit('detail PLAN-001, a task open');
 
-  await go(`${B}/tickets`, '.pm-kanban');
-  await expect(page.locator('.pm-column').getByText('SB-001').first()).toBeVisible();
+  await go(`${B}/issues`, 'text=SB-001');
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('.pm-qo-input').fill('wid');
-  await count('quick open rows', '.pm-qo-row .text-item');
-  await visit('quick open');
+  await count('search rows', '.pm-qo-row .text-item');
+  await visit('search');
 
-  await go('/no-such-board/tickets', 'text=There is no board called');
+  await go('/no-such-board/issues', 'text=There is no board called');
   await visit('missing board');
 
   for (const [name, n] of Object.entries(seen)) expect(n, name).toBeGreaterThan(0);

@@ -11,7 +11,14 @@ export default defineConfig({
   server: {
     port: 5174,
     // PM_API points the dev server at another API, such as the live one, for a look on real data.
-    proxy: { '/api': { target: process.env.PM_API ?? 'http://localhost:5055', changeOrigin: true } },
+    // The proxy only reads from another API: anything but GET gets a 404 and never leaves this Mac.
+    proxy: {
+      '/api': {
+        target: process.env.PM_API ?? 'http://localhost:5055',
+        changeOrigin: true,
+        bypass: (req) => (process.env.PM_API && req.method !== 'GET' ? false : undefined),
+      },
+    },
     fs: { allow: ['..'] },
   },
   build: { target: 'es2022' },

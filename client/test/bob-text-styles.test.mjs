@@ -77,7 +77,7 @@ const cssRules = () => {
 };
 
 test('reads every component, and app.css is the only stylesheet', () => {
-  for (const name of ['Frame.tsx', 'Lists.tsx', 'Project.tsx', 'Detail.tsx', 'QuickOpen.tsx', 'App.tsx', 'classes.ts']) {
+  for (const name of ['Shell.tsx', 'Overview.tsx', 'Pages.tsx', 'Board.tsx', 'Search.tsx', 'Lists.tsx', 'Detail.tsx', 'App.tsx', 'classes.ts']) {
     assert.ok(
       sources.some((path) => path.endsWith(name)),
       `${name} not read`,
