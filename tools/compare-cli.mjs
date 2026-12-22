@@ -204,7 +204,7 @@ const steps = [
   ['list', '--frontier', '--all-claims'],
   ['release', 'SB-003'],
   ['release'],
-  // done, archive, sweep
+  // done, archive
   ['patch', 'SB-004', '--stage', 'done'],
   ['archive', 'SB-004', 'SB-404'],
   ['archive'],

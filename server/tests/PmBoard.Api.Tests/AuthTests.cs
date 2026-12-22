@@ -17,10 +17,7 @@ public class AuthTests(BoardFactory factory) : IClassFixture<BoardFactory>
     /// <summary>The POST routes that change nothing. They stay open, as reads (DD-020).</summary>
     private static readonly string[] OpenPosts =
     [
-        "/api/boards/{slug}/sprints/{key}/suggest",
-        "/api/boards/{slug}/sprints/{key}/explore",
         "/api/boards/{slug}/context/prompt",
-        "/api/boards/{slug}/context/review",
         "/api/boards/{slug}/glossary/match", // DD-029
     ];
 
@@ -33,8 +30,7 @@ public class AuthTests(BoardFactory factory) : IClassFixture<BoardFactory>
               "format": "pm-v0-export",
               "board": { "slug": "{{slug}}", "name": "Auth test", "config": { "stages": ["inbox", "done"] } },
               "items": [ { "id": "SB-001", "type": "issue", "title": "One", "stage": "inbox" } ],
-              "designs": [ { "id": "SDD-001", "title": "Design", "stage": "sdd" } ], "plans": [],
-              "sprints": [ { "id": "SPRINT-001", "title": "Project", "problemStatement": "One thing" } ],
+              "designs": [], "plans": [], "sprints": [],
               "milestones": [], "archive": { "items": [], "designs": [], "archivedAt": {} },
               "quarantined": [], "sidecarTests": {}, "notRead": [], "attachments": []
             }
@@ -127,11 +123,8 @@ public class AuthTests(BoardFactory factory) : IClassFixture<BoardFactory>
         }
         foreach (var path in OpenPosts)
         {
-            var real = path.Replace("{slug}", slug).Replace("{key}", "SPRINT-001");
-            object body = path.EndsWith("prompt") ? new { entityType = "item", entityId = "SB-001" }
-                : path.EndsWith("review") ? new { entityType = "sdd", entityId = "SDD-001" }
-                : path.EndsWith("match") ? new { text = "Any text" }
-                : new { };
+            var real = path.Replace("{slug}", slug);
+            object body = path.EndsWith("prompt") ? new { entityType = "item", entityId = "SB-001" } : new { text = "Any text" };
             var (status, answer) = await Send(HttpMethod.Post, real, body, null);
             Assert.True(status == HttpStatusCode.OK, $"{path}: {(int)status} {answer}");
         }

@@ -630,24 +630,6 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         Assert.Empty(triage["nextUp"]!.AsArray());
     }
 
-    [Fact]
-    public async Task The_sweep_takes_a_closed_item_as_it_takes_a_done_one()
-    {
-        var old = Ago(TimeSpan.FromDays(3));
-        var slug = await Board(
-            $$"""
-            ,
-            { "id": "SB-006", "type": "issue", "title": "Closed", "stage": "closed", "updatedAt": "{{old}}" },
-            { "id": "SB-007", "type": "issue", "title": "Done", "stage": "done", "updatedAt": "{{old}}" },
-            { "id": "SB-008", "type": "issue", "title": "Open", "stage": "inbox", "updatedAt": "{{old}}" },
-            { "id": "SB-009", "type": "issue", "title": "Closed today", "stage": "closed", "updatedAt": "{{Ago(TimeSpan.FromHours(1))}}" },
-            { "id": "DD-002", "type": "decision", "title": "Closed decision", "stage": "closed", "updatedAt": "{{old}}" }
-            """
-        );
-        var swept = (await Post($"/api/boards/{slug}/items/archive/sweep", new { days = 2 })).Body!;
-        Assert.Equal(["SB-006", "SB-007"], swept["ids"]!.AsArray().Select(x => (string)x!));
-    }
-
     // --- expiry ---
 
     [Fact]

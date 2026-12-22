@@ -103,21 +103,6 @@ public static partial class Templates
         return string.Join("\n", a.Select(f => $"- `{(f is null ? "null" : Js.Str(f))}`"));
     }
 
-    public static string DecisionsBlob(IEnumerable<JsonObject> decisions)
-    {
-        var list = decisions.ToList();
-        if (list.Count == 0) return "(none)";
-        return string.Join(
-            "\n",
-            list.Select(dd =>
-            {
-                var s = $"- **{Js.Str(dd, "id")}: {Js.Str(dd, "title")}**";
-                if (Js.Truthy(dd["body"])) s += $" — {Js.Slice(Js.Str(dd["body"]).Split('\n')[0], 150)}";
-                return s;
-            })
-        );
-    }
-
     /// <summary>JavaScript's \w is ASCII only.</summary>
     [GeneratedRegex(@"\{\{([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)\}\}")]
     private static partial Regex Placeholder();

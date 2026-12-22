@@ -64,9 +64,8 @@ node tools/compare-read.mjs ~/dev/time-turtle time-turtle http://localhost:5055 
 ```
 
 It asks 0.x (the 0.x code on a temp copy) and 1.x every read route, item by item, and compares the
-answers as data. It also compares next-task and context for every plan, explore and suggest for
-every project, and the prompt and review of every record. The importer's own changes from the
-report are allowed.
+answers as data. It also compares next-task for every plan and the prompt of every record. The
+importer's own changes from the report are allowed.
 
 To check the write API against 0.x, with a Postgres it may add a board to:
 
@@ -125,16 +124,15 @@ and never writes into a folder that exists.
 - `/api/boards/{slug}/...`: 0.x's read routes for that board, with the same JSON and filters:
   `config` (with `knowledgeBase` for the CLI), `items` (`type`, `stage`, `priority`, `sprintId`, `frontier`, `allClaims`),
   `items/archived`, `items/{id}`, `designs`, `designs/{id}`, `plans`, `plans/{id}`, `sprints`,
-  `sprints/{id}`, `milestones`, `milestones/{id}`.
+  `sprints/{id}`. 0.x's milestones have no route: the database and the export keep them (DD-045).
 - Writes, per board, in 0.x's request and response shapes, with 0.x's error texts and status
   codes: `items` (POST), `items/{id}` (PATCH, DELETE), `items/{id}/comments`, `items/{id}/claim`,
-  `items/{id}/release`, `items/archive`, `items/archive/sweep`; `designs` (POST), `designs/{id}`
+  `items/{id}/release`, `items/archive`; `designs` (POST), `designs/{id}`
   (PATCH), `designs/{id}/comments`; `plans` (POST), `plans/{id}` (PATCH), `plans/{id}/tasks`
   (POST), `plans/{id}/tasks/{taskId}` (PATCH), `plans/{id}/comments`; `sprints` (POST),
-  `sprints/{id}` (PATCH), `sprints/{id}/items`, `sprints/{id}/comments`, `sprints/{id}/suggest`,
-  `sprints/{id}/explore`; `context/prompt`, `context/review`. A PATCH with an unknown field is
-  400 (DD-016). Prompt and review list their knowledge-base queries in `qmdQueries` for the CLI
-  to run (DD-017). Each write needs a token (see Tokens).
+  `sprints/{id}` (PATCH), `sprints/{id}/comments`; `context/prompt`. A PATCH with an unknown field
+  is 400 (DD-016). The prompt lists its knowledge-base queries in `qmdQueries` for the CLI to run
+  (DD-017). Each write needs a token (see Tokens).
 - A body write never loses text (DD-030). PATCH on `items/{id}`, `designs/{id}` and
   `sprints/{id}` takes `bodyPrepend` and `bodyAppend`, which add a block in the update's
   transaction, one blank line from the body. `body` replaces the whole body: on a body with text it
@@ -167,7 +165,7 @@ and never writes into a folder that exists.
     `work` (the column of each task); sprints also `progress: {done, total, of}`. `items` takes
     `state=backlog|active|done` and `label=x`. Item POST and PATCH take `labels`, `exploring` and
     `taskId`.
-- `/api/boards/{slug}/plans/{id}/next-task` and `/plans/{id}/context`: 0.x's two plan reads.
+- `/api/boards/{slug}/plans/{id}/next-task`: 0.x's read of what to do next in a plan.
 - `/api/boards/{slug}/tasks/{key}`: one task as it is inside its plan, with `planId`, for
   `pm get TASK-NNN` (DD-026). 0.x had no such route.
 - `items`, `designs`, `plans` and `sprints` also take `sort=updatedAt` (oldest first, as pm list),
@@ -202,9 +200,8 @@ and never writes into a folder that exists.
 
 Every request that is not a GET or HEAD needs `Authorization: Bearer <token>` (DD-003, DD-020).
 Without one, or with a wrong or revoked one, it gets 401 with `{"error": "..."}`. Reads need no
-token, so the read-only dashboard works as before. Four POST routes change nothing and need no
-token either: `sprints/{id}/suggest`, `sprints/{id}/explore`, `context/prompt` and
-`context/review`.
+token, so the read-only dashboard works as before. Two POST routes change nothing and need no token
+either: `context/prompt` and `glossary/match`.
 
 Give each machine its own token, so you can revoke one without the others. The real tokens come
 from the server in the cluster, so run the command in its pod:

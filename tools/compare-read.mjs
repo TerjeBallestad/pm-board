@@ -149,8 +149,8 @@ for (const [kind, list] of Object.entries(singles)) {
   compareLists(`/${kind}/{id} one by one`, a, b);
 }
 
-// The routes that compute an answer from many records: per plan, per project, and the prompt and
-// review texts of every record that has one. explore and suggest are POST in 0.x but change nothing.
+// The routes that compute an answer from many records: next-task per plan, and the prompt text of
+// every record that has one.
 async function computed(name, calls) {
   let same = 0;
   const diffs = [];
@@ -182,8 +182,7 @@ function oldKeys(v) {
   return v;
 }
 const plans = singles.plans.map((p) => p.id).filter((id, i, all) => all.indexOf(id) === i);
-await computed('/plans/{id}/next-task and /context', plans.flatMap((id) => [['GET', `/plans/${id}/next-task`], ['GET', `/plans/${id}/context`]]));
-await computed('/sprints/{id}/explore and /suggest', singles.sprints.flatMap(({ id }) => [['POST', `/sprints/${id}/explore`, {}], ['POST', `/sprints/${id}/suggest`, {}]]));
+await computed('/plans/{id}/next-task', plans.map((id) => ['GET', `/plans/${id}/next-task`]));
 // 0.x runs the knowledge-base command for these: switch it off on the 0.x side.
 c0.knowledgeBase = { ...c0.knowledgeBase, command: null };
 const unique = (list) => list.map((x) => x.id).filter((id, i, all) => all.indexOf(id) === i && !renumbered.has(id) && !dropped.has(id));
@@ -191,10 +190,6 @@ await computed('/context/prompt for every item, design and plan', [
   ...unique(singles.items).map((id) => ['POST', '/context/prompt', { entityType: 'item', entityId: id }]),
   ...unique(singles.designs).map((id) => ['POST', '/context/prompt', { entityType: 'sdd', entityId: id }]),
   ...unique(singles.plans).map((id) => ['POST', '/context/prompt', { entityType: 'plan', entityId: id }]),
-]);
-await computed('/context/review for every design and plan', [
-  ...unique(singles.designs).map((id) => ['POST', '/context/review', { entityType: 'sdd', entityId: id }]),
-  ...unique(singles.plans).map((id) => ['POST', '/context/review', { entityType: 'plan', entityId: id }]),
 ]);
 
 board.close();

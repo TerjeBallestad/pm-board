@@ -19,11 +19,11 @@ public class ExportTests(BoardFactory factory) : IClassFixture<BoardFactory>
             $$"""
             {
               "format": "pm-v0-export",
-              "board": { "slug": "{{slug}}", "name": "Export test", "config": { "stages": ["inbox", "done"], "templates": "t", "templateFiles": { "prompt-item": "Own {{"{{item.id}}"}}" } } },
+              "board": { "slug": "{{slug}}", "name": "Export test", "config": { "stages": ["inbox", "done"], "templates": "t", "templateFiles": { "prompt-item": "Own {{"{{item.id}}"}}", "review-sdd": "Own review" } } },
               "items": [ { "id": "SB-001", "type": "issue", "title": "null", "stage": "inbox", "body": "---\nnot: yaml\n" },
                          { "id": "DD-001", "type": "decision", "title": "Tested", "stage": "inbox" } ],
               "designs": [], "plans": [ { "id": "PLAN-001", "title": "Plan", "stage": "planned", "tasks": [ { "id": "TASK-001", "title": "A", "status": "pending" } ] } ],
-              "sprints": [], "milestones": [],
+              "sprints": [], "milestones": [ { "id": "v0.1", "title": "First", "status": "shipped", "phases": [] } ],
               "archive": { "items": [ { "id": "SB-002", "type": "issue", "title": "Old", "stage": "done" } ], "designs": [], "archivedAt": { "SB-002": "2026-01-02T00:00:00.000Z" } },
               "quarantined": [], "sidecarTests": { "DD-001": [ { "name": "t" } ] }, "notRead": [], "attachments": []
             }
@@ -60,6 +60,9 @@ public class ExportTests(BoardFactory factory) : IClassFixture<BoardFactory>
         Assert.Contains("archivedAt: \"2026-01-02T00:00:00.000Z\"", await File.ReadAllTextAsync(Path.Combine(root, "data", "archive", "SB-002.md")));
         Assert.Equal("TASK-001", (string)JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, "data", "plans", "PLAN-001.json")))!["tasks"]![0]!["id"]!);
         Assert.Equal("Own {{item.id}}", await File.ReadAllTextAsync(Path.Combine(root, "templates", "prompt-item.md")));
+        // No route reads a review template or a milestone (DD-045), but a board that has one keeps it.
+        Assert.Equal("Own review", await File.ReadAllTextAsync(Path.Combine(root, "templates", "review-sdd.md")));
+        Assert.Equal("First", (string)JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, "data", "milestones", "v0.1.json")))!["title"]!);
         var config = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, "pm.config.json")))!;
         Assert.Equal("Export test", (string)config["name"]!);
         Assert.Equal("data", (string)config["dataDir"]!);

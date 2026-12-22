@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -17,7 +16,6 @@ public static class ItemWrites
 
     public static void MapItemWrites(this RouteGroupBuilder g)
     {
-        g.MapPost("/items/archive/sweep", (string slug, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, Sweep));
         g.MapPost("/items/archive", (string slug, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, Archive));
         g.MapPost("/items", (string slug, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, Create));
         g.MapPatch("/items/{key}", (string slug, string key, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, w => Patch(w, key)));
@@ -201,27 +199,6 @@ public static class ItemWrites
         if (w.Body["ids"] is not JsonArray ids) return Write.Error(400, "ids array required");
         var moved = await ArchiveKeys(w, ids.Select(x => x?.GetValueKind() == JsonValueKind.String ? (string)x! : null).OfType<string>());
         return Write.Json(Moved(moved));
-    }
-
-    private static async Task<IResult> Sweep(Write w)
-    {
-        var d = w.Body["days"];
-        var days = d is null ? 1
-            : d.GetValueKind() == JsonValueKind.Number ? Js.Num(d)
-            : d.GetValueKind() == JsonValueKind.String && double.TryParse((string)d!, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n
-            : double.NaN;
-        var nonSweep = w.Cfg.NonSweep();
-        // Resolved, by the one rule: a closed item too, as the expiry takes open items only (CAP-038).
-        // 0.x swept done items only.
-        var resolved = (await ReadRoutes.Live(w.Db, w.Board, RecordKind.Item).ToListAsync()).Where(r => !BoardFacts.IsOpen(r));
-        // Types with sweep: false are permanent records: decisions and terms outlive the work.
-        var cutoff = w.Now.ToUnixTimeMilliseconds() - days * 24 * 60 * 60 * 1000;
-        var eligible = resolved
-            .Where(r => r.Type is null || !nonSweep.Contains(r.Type))
-            .Where(r => (r.DoneAt ?? r.UpdatedAt ?? r.CreatedAt) is { } at && at.ToUnixTimeMilliseconds() < cutoff)
-            .Select(r => r.Key)
-            .Order(StringComparer.Ordinal);
-        return Write.Json(Moved(await ArchiveKeys(w, eligible)));
     }
 
     /// <summary>store.archiveItems: live items only; an id that is not one is passed over.</summary>

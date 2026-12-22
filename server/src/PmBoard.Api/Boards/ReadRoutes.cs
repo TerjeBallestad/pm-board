@@ -148,15 +148,6 @@ public static class ReadRoutes
             }
         );
 
-        g.MapGet(
-            "/milestones",
-            async (string slug, BoardDb db) =>
-                await Board(db, slug) is { } p
-                    ? Results.Json(await Shape(db, await Live(db, p, RecordKind.Milestone).OrderBy(r => r.Key).ToListAsync()))
-                    : NotFound()
-        );
-        g.MapGet("/milestones/{key}", (string slug, string key, BoardDb db) => One(db, slug, RecordKind.Milestone, key));
-
         g.MapGlossaryRoutes();
     }
 
@@ -179,7 +170,7 @@ public static class ReadRoutes
     internal static IQueryable<Record> Live(BoardDb db, Board p, string kind) =>
         db.Records.AsNoTracking().Where(r => r.BoardId == p.Id && r.Kind == kind && r.ArchivedAt == null);
 
-    private static async Task<IResult> One(BoardDb db, string slug, string kind, string key, string? derived = null)
+    private static async Task<IResult> One(BoardDb db, string slug, string kind, string key, string? derived)
     {
         if (await Board(db, slug) is not { } p) return NotFound();
         var r = await Live(db, p, kind).SingleOrDefaultAsync(x => x.Key == key);

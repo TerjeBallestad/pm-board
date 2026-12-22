@@ -7,14 +7,13 @@ using PmBoard.Api.Keys;
 
 namespace PmBoard.Api.Boards;
 
-/// <summary>pm-board-cli api/plans.js: the writes, and the two reads next-task and context, per board.</summary>
+/// <summary>pm-board-cli api/plans.js: the writes, and the read next-task, per board.</summary>
 public static partial class PlanWrites
 {
     public static void MapPlanWrites(this RouteGroupBuilder g)
     {
         g.MapPost("/plans", (string slug, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, Create));
         g.MapGet("/plans/{key}/next-task", NextTask);
-        g.MapGet("/plans/{key}/context", PlanContext);
         g.MapPost("/plans/{key}/tasks", (string slug, string key, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, w => AddTasks(w, key)));
         g.MapPatch(
             "/plans/{planKey}/tasks/{taskKey}",
@@ -171,6 +170,7 @@ public static partial class PlanWrites
             : false;
         var references = new JsonObject { ["plan"] = $"/api/plans/{Js.Str(plan["id"])}" };
         if (sdd) references["sdd"] = $"/api/designs/{(string)sddKey!}";
+        // 0.x's path. There is no such route here, but pm next-task prints it, and its output stays (DD-024).
         if (Js.Truthy(plan["sprintId"])) references["sprint"] = $"/api/sprints/{Js.Str(plan["sprintId"])}/explore";
 
         return Results.Json(
@@ -185,43 +185,6 @@ public static partial class PlanWrites
                 ["allComplete"] = tasks.All(t => Js.Truthy(t["passes"])),
             }
         );
-    }
-
-    private static async Task<IResult> PlanContext(string slug, string key, BoardDb db)
-    {
-        if (await ReadRoutes.Board(db, slug) is not { } board) return ReadRoutes.NotFound();
-        var planRecord = await ReadRoutes.Live(db, board, RecordKind.Plan).SingleOrDefaultAsync(r => r.Key == key);
-        if (planRecord is null) return ReadRoutes.NotFound();
-        var plan = (await ReadRoutes.Shape(db, [planRecord]))[0]!.AsObject();
-        var tasks = plan["tasks"]!.AsArray().Select(t => t!.AsObject()).ToList();
-        var sddKey = plan["sddId"];
-        var sddRecord = sddKey?.GetValueKind() == JsonValueKind.String
-            ? await ReadRoutes.Live(db, board, RecordKind.Design).SingleOrDefaultAsync(d => d.Key == (string)sddKey!)
-            : null;
-        JsonNode? sdd = null;
-        if (sddRecord is not null)
-        {
-            var s = (await ReadRoutes.Shape(db, [sddRecord]))[0]!.AsObject();
-            sdd = Pick(s, "id", "title", "body");
-        }
-
-        var o = new JsonObject { ["planId"] = plan["id"]?.DeepClone(), ["title"] = plan["title"]?.DeepClone() };
-        if (plan.ContainsKey("context")) o["context"] = plan["context"]?.DeepClone();
-        o["sdd"] = sdd;
-        o["progress"] = new JsonObject { ["completed"] = tasks.Count(t => Js.Truthy(t["passes"])), ["total"] = tasks.Count };
-        o["tasks"] = new JsonArray(tasks.Select(t => (JsonNode)Pick(t, "id", "title", "status", "passes")).ToArray());
-        return Results.Json(o);
-    }
-
-    /// <summary>The named fields that are there, as JSON.stringify writes an object with undefined fields.</summary>
-    private static JsonObject Pick(JsonObject from, params string[] names)
-    {
-        var o = new JsonObject();
-        foreach (var n in names)
-        {
-            if (from.ContainsKey(n)) o[n] = from[n]?.DeepClone();
-        }
-        return o;
     }
 
     private static IResult Refused(List<string> errors) =>

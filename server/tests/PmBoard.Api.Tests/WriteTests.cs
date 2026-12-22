@@ -247,7 +247,7 @@ public class WriteTests(BoardFactory factory) : IClassFixture<BoardFactory>, IAs
     {
         var slug = await Board();
         var sprint = (string)(await Send(HttpMethod.Post, $"/api/boards/{slug}/sprints", new { name = "P" })).Body!["id"]!;
-        await Send(HttpMethod.Post, $"/api/boards/{slug}/sprints/{sprint}/items", new { itemIds = new[] { "SB-001" } });
+        await Send(HttpMethod.Patch, $"/api/boards/{slug}/items/SB-001", new { sprintId = sprint });
         var done = await Send(HttpMethod.Patch, $"/api/boards/{slug}/sprints/{sprint}", new { status = "completed" });
         Assert.NotNull((string?)done.Body!["completedAt"]);
         var item = (await Send(HttpMethod.Get, $"/api/boards/{slug}/items/SB-001")).Body!;
@@ -261,6 +261,14 @@ public class WriteTests(BoardFactory factory) : IClassFixture<BoardFactory>, IAs
     /// </summary>
     [Theory]
     [InlineData("GET", "events")]
+    [InlineData("GET", "milestones")]
+    [InlineData("GET", "milestones/v0.1")]
+    [InlineData("GET", "plans/PLAN-001/context")]
+    [InlineData("POST", "sprints/SPRINT-001/suggest")]
+    [InlineData("POST", "sprints/SPRINT-001/explore")]
+    [InlineData("POST", "sprints/SPRINT-001/items")]
+    [InlineData("POST", "items/archive/sweep")]
+    [InlineData("POST", "context/review")]
     public async Task A_deleted_route_answers_404(string method, string path)
     {
         var slug = await Board();

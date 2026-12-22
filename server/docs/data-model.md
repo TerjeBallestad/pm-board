@@ -268,7 +268,7 @@ the facts; triage holds the rules (cli/triage/TRIAGE.md).
 - **Designs go to the archive** with `POST designs/archive {ids}`, as items do with
   `items/archive`: it sets `archived_at` on live designs and passes over any other key. 0.x had no
   route for it (an archived SDD was a file moved to `data/archive`); the export writes it there.
-  A plan whose `sddId` names an archived design reads as if it had none (`plans/{key}/context`).
+  A plan whose `sddId` names an archived design reads as if it had none (`context/prompt`, `next-task`).
 - **The export leaves out captures and open questions.** A 0.x board folder has no place for
   them, so pm-data (DD-022) holds neither the heap nor a question until it is answered: the answer
   is a comment on its record, and the export has that.
@@ -327,8 +327,8 @@ and 1.x copies them:
   0.x held it in memory. Plans and projects are JSON files and keep `""`.
 - A project (sprint) has no `updatedAt`. Completing one closes its open items with `doneAt` but no
   `updatedAt`, and adding items to it leaves their `updatedAt` as it was.
-- Lists that build text (explore, suggest, prompt, review) take records in key order, the order of
-  0.x's sorted file names.
+- `context/prompt` takes the records that it builds text from in key order, the order of 0.x's
+  sorted file names.
 
 What 1.x does differently on purpose is in DD-016 to DD-019, and DD-030 (the body guard).
 

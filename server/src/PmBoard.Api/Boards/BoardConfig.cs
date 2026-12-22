@@ -60,7 +60,7 @@ public sealed class BoardConfig
     /// <summary>Types with frontier: false (never claimable work).</summary>
     public HashSet<string> NonFrontier() => FlagOff("frontier");
 
-    /// <summary>Types with sweep: false (never swept to the archive).</summary>
+    /// <summary>Types with sweep: false (permanent records: they never expire).</summary>
     public HashSet<string> NonSweep() => FlagOff("sweep");
 
     /// <summary>

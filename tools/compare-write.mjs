@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { openV0Board } from './v0-board.mjs';
 import { startV1Board } from './v1-board.mjs';
 import { makeDiff } from './golden-diff.mjs';
-import { appendPromptKnowledge, appendReviewKnowledge } from '../shared/knowledge-base.js';
+import { appendPromptKnowledge } from '../shared/knowledge-base.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const args = process.argv.slice(2);
@@ -62,7 +62,6 @@ async function v1(method, path, body) {
   let data = text ? JSON.parse(text) : undefined;
   // The CLI runs the knowledge-base queries (DD-017); do here what it does.
   if (data?.qmdQueries && path === '/context/prompt') data = appendPromptKnowledge(data, runKb);
-  if (data?.qmdQueries && path === '/context/review') data = appendReviewKnowledge(data, runKb);
   return { status: r.status, data };
 }
 
@@ -90,10 +89,7 @@ async function compareReads() {
   for (const kind of ['items', 'designs', 'plans', 'sprints']) {
     for (const { id } of (await v0('GET', `/${kind}`)).data) {
       d ??= await check(`/${kind}/${id}`, false);
-      if (kind === 'plans') {
-        d ??= await check(`/plans/${id}/next-task`, false);
-        d ??= await check(`/plans/${id}/context`, false);
-      }
+      if (kind === 'plans') d ??= await check(`/plans/${id}/next-task`, false);
     }
   }
   previous.clear();
@@ -153,13 +149,11 @@ const steps = [
   ['POST', '/items/SB-001/comments', { text: 'Second, no author' }],
   ['POST', '/items/SB-001/comments', { author: 'agent-a' }],
   ['POST', '/items/SB-404/comments', { text: 'x' }],
-  // done, archive, sweep
+  // done, archive
   ['PATCH', '/items/SB-004', { stage: 'done' }],
   ['PATCH', '/items/SB-004', { stage: 'done', title: 'Done twice keeps the first doneAt' }],
   ['POST', '/items/archive', { ids: ['SB-004', 'SB-404', 'SB-004'] }],
   ['POST', '/items/archive', {}],
-  ['POST', '/items/archive/sweep', { days: 30 }],
-  ['POST', '/items/archive/sweep', {}],
   // designs
   ['POST', '/designs', { title: 'Session design', itemIds: ['SB-002', 'SB-404', 'DD-002'], sprintId: 'SPRINT-001', body: 'Design body' }],
   ['POST', '/designs', { body: 'no title' }],
@@ -197,21 +191,17 @@ const steps = [
   // projects (sprints)
   ['POST', '/sprints', { name: 'Second project', problemStatement: 'Tokens and sessions everywhere' }],
   ['POST', '/sprints', { problemStatement: 'no name' }],
-  ['POST', '/sprints/SPRINT-002/items', { itemIds: ['SB-001', 'SB-404', 'TERM-002', 'SB-006'] }],
-  ['POST', '/sprints/SPRINT-002/items', {}],
-  ['POST', '/sprints/SPRINT-404/items', { itemIds: [] }],
+  // Three items in the project, for the step that completes it: it closes the open ones.
+  ['PATCH', '/items/SB-001', { sprintId: 'SPRINT-002' }],
+  ['PATCH', '/items/TERM-002', { sprintId: 'SPRINT-002' }],
+  ['PATCH', '/items/SB-006', { sprintId: 'SPRINT-002' }],
   ['POST', '/sprints/SPRINT-002/comments', { text: 'Project comment' }],
-  ['POST', '/sprints/SPRINT-001/suggest', {}],
-  ['POST', '/sprints/SPRINT-002/suggest', {}],
-  ['POST', '/sprints/SPRINT-001/explore', {}],
-  ['POST', '/sprints/SPRINT-002/explore', {}],
-  ['POST', '/sprints/SPRINT-404/explore', {}],
   ['PATCH', '/sprints/SPRINT-002', { problemStatement: 'Tokens', body: 'The project doc' }],
   { differs: 'DD-030', step: ['PATCH', '/sprints/SPRINT-002', { body: 'Stale doc' }], v1: 409, v0: null },
   ['PATCH', '/sprints/SPRINT-002', { body: 'The project doc, second', bodyBase: hash('The project doc') }],
   ['PATCH', '/sprints/SPRINT-002', { status: 'completed' }],
   ['PATCH', '/sprints/SPRINT-404', { status: 'completed' }],
-  // prompts and reviews
+  // prompts
   ['POST', '/context/prompt', { entityType: 'item', entityId: 'SB-001' }],
   ['POST', '/context/prompt', { entityType: 'item', entityId: 'GAP-001', includeQmd: true }],
   ['POST', '/context/prompt', { entityType: 'sdd', entityId: 'SDD-001' }],
@@ -219,12 +209,6 @@ const steps = [
   ['POST', '/context/prompt', { entityType: 'plan', entityId: 'PLAN-003', includeQmd: true }],
   ['POST', '/context/prompt', { entityType: 'item', entityId: 'SB-404' }],
   ['POST', '/context/prompt', { entityType: 'bogus', entityId: 'SB-001' }],
-  ['POST', '/context/review', { entityType: 'sdd', entityId: 'SDD-001' }],
-  ['POST', '/context/review', { entityType: 'sdd', entityId: 'SDD-002' }],
-  ['POST', '/context/review', { entityType: 'plan', entityId: 'PLAN-001' }],
-  ['POST', '/context/review', { entityType: 'plan', entityId: 'PLAN-003' }],
-  ['POST', '/context/review', { entityType: 'plan', entityId: 'PLAN-404' }],
-  ['POST', '/context/review', { entityType: 'item', entityId: 'SB-001' }],
   // deletes, last: 0.x hands a deleted highest key out again, 1.x never does (DD-011)
   ['DELETE', '/items/SB-006'],
   ['DELETE', '/items/SB-006'],
