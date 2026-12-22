@@ -134,7 +134,7 @@ export function ProjectRow({ p, showBoard }: { p: Project; showBoard?: boolean }
     // An active project with nothing open is either finished or without a plan: both ask Terje for a word.
     p.active && !p.open.length && !p.issues.length && (
       <RowChip key="idle" kind="idle" rank={2}>
-        {p.total ? 'Nothing left open' : 'No plan yet'}
+        {p.total || p.finished.length ? 'Nothing left open' : 'No plan yet'}
       </RowChip>
     ),
     showBoard && boardChip(boardName(b)),

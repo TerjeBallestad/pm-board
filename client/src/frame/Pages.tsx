@@ -10,6 +10,8 @@ import { empty } from '../classes';
 import { ISSUE_GROUPS, isTicket, matchesSearch, type IssueGroup } from '../model';
 import { relativeTime, shortTime } from '../time';
 import { Group, groupMark, idWidth, list } from '../views/Lists';
+import { Kanban, projectEntries } from './Board';
+import type { Layout } from './layout';
 import { isOpen, issueGroup, newest, openIssues, planMoved, project, projects } from './rules';
 import { Capped, MoreRow, PlanRow, plural, ProjectRow, TaskRow } from './rows';
 
@@ -20,13 +22,14 @@ const GROUP: Record<IssueGroup, { name: string; mark: React.ReactNode }> = {
   backlog: { name: 'Backlog', mark: groupMark('dashed') },
 };
 
-/** One list of the board's issues in DD-043's groups, newest first in each. Done is folded. */
-export function IssuesPage() {
+/** The board's issues, as a list in DD-043's groups, newest first in each, or as the kanban. */
+export function IssuesPage({ layout }: { layout: Layout }) {
   const { board, search, open, openId } = useBoardCtx();
   const match = board.items.filter((i) => isTicket(i, board.config) && matchesSearch(i, search));
   const issues = match.filter(isOpen).sort((a, b) => newest(a.createdAt, b.createdAt));
   const done = match.filter((i) => i.stage === 'done').sort((a, b) => newest(a.doneAt || a.updatedAt, b.doneAt || b.updatedAt));
   if (!issues.length && !done.length) return <div className={empty}>{search ? `No issue matches “${search}”.` : 'No issues.'}</div>;
+  if (layout === 'board') return <Kanban entries={match.map((item) => ({ item }))} filtered={!!search} />;
   return (
     <div className={list} style={idWidth([...issues, ...done].map((t) => t.id))}>
       {!issues.length && <p className="px-3 pt-1 pb-4 text-body text-muted">{search ? 'No open issue matches.' : 'Nothing is open.'}</p>}
@@ -116,8 +119,9 @@ function PlanBlock({ plan }: { plan: Plan }) {
   );
 }
 
-/** One page for one project: where it goes, its plans with their tasks, its open issues, what is done. */
-export function ProjectPage({ id }: { id: string }) {
+/** One page for one project: where it goes, then its work as the kanban, or as its plans with their
+ *  tasks, its open issues and what is done. */
+export function ProjectPage({ id, layout }: { id: string; layout: Layout }) {
   const { board, open, openId } = useBoardCtx();
   const s = board.sprints.find((x) => x.id === id);
   if (!s) return <div className={empty}>No project {id} on this board.</div>;
@@ -129,8 +133,7 @@ export function ProjectPage({ id }: { id: string }) {
     <BoardRecordRow key={i.id} board={board} id={i.id} age={shortTime(done ? i.doneAt || i.updatedAt : i.createdAt)} done={done} without={['project']} selected={openId === i.id} onClick={() => open(i.id)} />
   );
   const doneRows = [...p.finished.map((x) => <PlanRow key={x.id} board={board} plan={x} selected={openId === x.id} onClick={() => open(x.id)} />), ...p.doneIssues.map((i) => issue(i, true))];
-  return (
-    <div className={list} style={idWidth(['PLAN-000', 'TASK-0000', ...issues.map((i) => i.id)])}>
+  const head = (
       <header className="pm-project-head flex flex-col px-3 pt-3 pb-7">
         <div className="flex items-center gap-2 text-body text-muted">
           <StatusDot shape={finished ? 'done' : 'ring'} progress={p.total ? p.done / p.total : 0} />
@@ -149,12 +152,26 @@ export function ProjectPage({ id }: { id: string }) {
             </>
           )}
           {(s.body || (s.comments || []).length > 0) && (
-            <Button size="sm" icon={FileText} onClick={() => open(s.id)}>
+            <Button size="sm" variant="secondary" icon={FileText} onClick={() => open(s.id)}>
               Project notes
             </Button>
           )}
         </div>
       </header>
+  );
+  if (layout === 'board') {
+    const plans = [...p.open, ...p.finished];
+    const entries = projectEntries(board, plans, board.items.filter((i) => i.sprintId === s.id && isTicket(i, board.config)));
+    return (
+      <>
+        {head}
+        {entries.length ? <Kanban entries={entries} inProject /> : <p className="px-3 text-body text-muted">{p.finished.length ? 'Nothing is open. The list has its closed plans.' : 'No plan and no issue yet.'}</p>}
+      </>
+    );
+  }
+  return (
+    <div className={list} style={idWidth(['PLAN-000', 'TASK-0000', ...issues.map((i) => i.id)])}>
+      {head}
       <Group name="Plans" count={p.open.length} mark={groupMark('ring', 0.5)}>
         {p.open.map((x) => (
           <PlanBlock key={x.id} plan={x} />

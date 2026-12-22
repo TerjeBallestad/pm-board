@@ -5,6 +5,7 @@ import { Overview } from './frame/Overview';
 import { countOpen, IssuesPage, ProjectPage, ProjectsPage } from './frame/Pages';
 import { Search } from './frame/Search';
 import { ArchiveLink, Filter, Offline, PAGES, Panel, Sidebar, type PageName } from './frame/Shell';
+import { LayoutSwitch, useLayout } from './frame/layout';
 import { isReady, useBoards, type Ready } from './frame/store';
 import { boardName, plural } from './frame/rows';
 import { navigate, useLocation } from './router';
@@ -118,13 +119,14 @@ function BoardPages({ ready, page, projectId, openId, live, find }: { ready: Rea
   const home = { label: boardName(board), href: `/${board.slug}` };
   const sprint = board.sprints.find((s) => s.id === projectId);
   const n = (type: string) => board.items.filter((i) => i.type === type).length;
+  const layout = useLayout(page);
   const off = live ? null : <Offline />;
   const view = (() => {
     switch (page) {
       case 'issues':
         return (
-          <Panel crumbs={[home, { label: 'Issues' }]} aside={`${countOpen(board)} open`} right={<>{off}<Filter page={page} what="issues" /><ArchiveLink slug={board.slug} /></>}>
-            <IssuesPage />
+          <Panel crumbs={[home, { label: 'Issues' }]} aside={`${countOpen(board)} open`} right={<>{off}<Filter page={page} what="issues" /><LayoutSwitch page="issues" layout={layout!} /><ArchiveLink slug={board.slug} /></>}>
+            <IssuesPage layout={layout!} />
           </Panel>
         );
       case 'projects':
@@ -135,8 +137,8 @@ function BoardPages({ ready, page, projectId, openId, live, find }: { ready: Rea
         );
       case 'project':
         return (
-          <Panel crumbs={[home, { label: 'Projects', href: `/${board.slug}/projects` }, { label: sprint?.name ?? projectId }]} right={off}>
-            <ProjectPage key={projectId} id={projectId} />
+          <Panel crumbs={[home, { label: 'Projects', href: `/${board.slug}/projects` }, { label: sprint?.name ?? projectId }]} right={<>{off}<LayoutSwitch page="project" layout={layout!} /></>}>
+            <ProjectPage key={projectId} id={projectId} layout={layout!} />
           </Panel>
         );
       case 'decisions':

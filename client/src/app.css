@@ -197,3 +197,20 @@
   .pm-progress > :first-child:not(:last-child) { display: none; }
 }
 .pm-group-bare > .pm-group { display: none; }
+
+/* A sticky box stops at its scroller's padding (.pm-content, 16px): -16px takes it to the edge. */
+/* The one kanban (src/frame/Board.tsx). Columns 272px with a 12px gap (DD-039). The panel's content
+   scrolls both ways, so a column's head stays at the top and the sideways bar at the bottom. */
+.pm-board { display: flex; gap: var(--column-gap); width: max-content; min-width: 100%; align-items: flex-start; }
+.pm-board-col { width: var(--column-w); flex-shrink: 0; }
+.pm-board-head {
+  position: sticky; top: -16px; z-index: 1; display: flex; align-items: center; gap: 8px; height: 36px;
+  margin: 0 0 4px; padding: 0 4px; background: var(--bg-panel);
+}
+.pm-board-strip { position: sticky; top: -16px; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 36px; flex-shrink: 0; padding: 11px 0 12px; }
+.pm-board-strip-name { writing-mode: vertical-rl; }
+.pm-card-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+/* A project's name gives way, so a label, a project and a comment count share one line. */
+.pm-card-chips .chip.pm-row-chip[data-chip='project'] { max-width: 134px; }
+/* The project's head stays in view when its board scrolls sideways. */
+.pm-project-head { position: sticky; left: 0; max-width: 100%; }
