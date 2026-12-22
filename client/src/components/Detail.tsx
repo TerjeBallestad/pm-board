@@ -8,6 +8,7 @@ import {
   displayTitle,
   findEntity,
   isResolvedStage,
+  isTicket,
   projectProgress,
   splitByFrontier,
   startCommand,
@@ -229,6 +230,8 @@ function Header({
         <span className="pm-detail-id font-mono text-id text-muted">{id}</span>
       </span>
       <Chip tone="neutral">{sentence(chip)}</Chip>
+      {/* TASK-047: over Home the panel says which board the record is on: boards share ids. */}
+      {window.location.pathname === '/' && <span className="text-body text-secondary">{board.config.name || board.slug}</span>}
       {sub && <span className={dimText}>{sub}</span>}
       <div className="ml-auto flex items-center gap-1.5">
         {cmd && (
@@ -345,7 +348,7 @@ function ItemDetail({ item }: { item: Item }) {
       <Header id={item.id} kind={itemKind(item)} chip={chip} sub={`updated ${relativeTime(item.updatedAt)}`} start={{ entity: item, kind: 'item' }} />
       <div className={slideBody}>
         <h1 id={TITLE_ID} className={docTitle}>{item.title}</h1>
-        <Meta items={[['Stage', item.stage], ['Priority', item.priority], ['Project', sprint ? `${sprint.id} — ${sprint.name}` : null]]} />
+        <Meta items={[isTicket(item, board.config) ? ['State', recordStatus(board, item.id)?.label] : ['Stage', item.stage], ['Priority', item.priority], ['Project', sprint ? `${sprint.id} — ${sprint.name}` : null]]} />
         {item.assignee && (
           <div className={chipsRow}>
             <span className={chipsLabel}>claimed</span>

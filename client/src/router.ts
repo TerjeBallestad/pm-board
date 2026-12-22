@@ -30,7 +30,11 @@ export function navigate(to: string, opts: { replace?: boolean } = {}) {
 export function withOpen(id: string | null): string {
   const params = new URLSearchParams(window.location.search);
   if (id) params.set('open', id);
-  else params.delete('open');
+  else {
+    params.delete('open');
+    // TASK-047: on Home, ?on=<board> names the open record's board; it goes with the record.
+    params.delete('on');
+  }
   const q = params.toString();
   return window.location.pathname + (q ? `?${q}` : '');
 }

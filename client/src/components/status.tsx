@@ -13,7 +13,7 @@
 // A project (a sprint) is a ring filled by its resolved tickets, or done once it is not active.
 import { StatusDot, type StatusShape } from '@terjeballestad/bob';
 import type { Item, Plan } from '../api';
-import { computeProjects, projectProgress, taskProgress, type Board } from '../model';
+import { activePlanOf, computeProjects, isTicket, issueGroup, projectProgress, taskProgress, type Board } from '../model';
 import { sentence } from './kinds';
 
 export const DEFAULT_STAGES = ['inbox', 'exploring', 'sdd', 'planned', 'done'];
@@ -62,6 +62,13 @@ export function recordStatus(b: Board, id: string): Status | null {
   if (item) {
     if (item.stage !== 'done' && item.stage !== 'closed' && isClaimLive(item, b.config.claimTtlHours)) {
       return { shape: 'live', label: `Claimed by ${item.assignee}` };
+    }
+    // TASK-047 mockup: an open issue's shape is its DD-043 group, as its group's header shows it, not
+    // the old stage, which is inbox for almost every open issue.
+    if (item.stage !== 'done' && item.stage !== 'closed' && isTicket(item, b.config)) {
+      const active = activePlanOf(b, item);
+      if (active) return { shape: 'ring', progress: 0.5, label: 'Active' };
+      return issueGroup(b, item) === 'exploring' ? { shape: 'ring', progress: 0, label: 'Exploring' } : { shape: 'dashed', label: 'Backlog' };
     }
     return stageStatus(item.stage, stages);
   }

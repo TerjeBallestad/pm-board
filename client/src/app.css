@@ -172,3 +172,28 @@
 .pm-group-extra { margin-right: 40px; }
 /* "N more": quiet, its text where the rows' ids start (12px padding, 14px priority, 8px gap). */
 .pm-more-row { padding-left: 34px; }
+
+/* ── TASK-047: the one frame (src/frame) ───────────────── */
+/* The open board's pages sit under its name: their icons start where the board's name does. */
+.nav-row.pm-page-row { padding-left: 30px; }
+/* A board at rest (no open issue, no open plan), and Activity, the quiet way to history. */
+.nav-row.pm-board-quiet:not(.nav-row-active, :hover) { color: var(--text-muted); }
+/* A board's count is what needs Terje, so it takes the state's colour (DD-039). */
+.pm-board-row .nav-row-count { color: var(--text-orange); }
+/* A project's row has two lines: its name, then where it is going. */
+.pm-rows .list-row.pm-project-row { min-height: 56px; }
+/* Progress in a column before the age, so the bars of a list line up. */
+.pm-progress { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; width: 104px; margin-left: 6px; }
+.pm-progress-n { width: 40px; text-align: right; }
+/* Plans under their project, tasks under their plan. */
+.pm-rows .list-row.pm-row-indent { padding-left: 34px; }
+.pm-rows .pm-more-row.pm-row-indent { padding-left: 56px; }
+.pm-project-block + .pm-project-block, .pm-plan-block + .pm-plan-block { margin-top: 8px; }
+.pm-project-head .md { color: var(--text-secondary); }
+.pm-project-head .md p { margin-bottom: 10px; }
+/* On a narrow list the number is enough, and the title keeps the room. */
+@container (max-width: 760px) {
+  .pm-progress { width: 44px; }
+  .pm-progress > :first-child:not(:last-child) { display: none; }
+}
+.pm-group-bare > .pm-group { display: none; }

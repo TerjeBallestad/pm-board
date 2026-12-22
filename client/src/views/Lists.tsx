@@ -413,7 +413,7 @@ function activityText(ev: { verb: string; text: string }) {
  * once, at its newest event, with the age as its meta; who did what is on hover, and in full in
  * the record's thread. Needs you keeps its reason as the meta.
  */
-export function ActivityView() {
+export function ActivityView({ showNeeds = true }: { showNeeds?: boolean }) {
   const { board, open, openId } = useBoardCtx();
   const entity = (id: string) => board.items.find((i) => i.id === id) ?? board.plans.find((pl) => pl.id === id) ?? board.designs.find((d) => d.id === id);
   const titleOf = (id: string) => {
@@ -426,7 +426,7 @@ export function ActivityView() {
     const e = entity(id);
     return events.find((ev) => ev.refId === id)?.when || e?.updatedAt || e?.createdAt || '';
   };
-  const needs = collectNeedsYou(board).sort((a, b) => touched(b.refId).localeCompare(touched(a.refId)));
+  const needs = (showNeeds ? collectNeedsYou(board) : []).sort((a, b) => touched(b.refId).localeCompare(touched(a.refId)));
   // One row per record, at its newest event (the events come newest first).
   const rows: { ev: (typeof events)[number]; more: number }[] = [];
   for (const ev of events) {
@@ -445,7 +445,8 @@ export function ActivityView() {
           </div>
         </Group>
       )}
-      <Group name="Activity" count={rows.length} empty={<div className={emptyInline}>No activity yet.</div>}>
+      {/* On a page named Activity the band would only repeat the name. */}
+      <Group name="Activity" className={showNeeds ? undefined : 'pm-group-bare'} count={rows.length} empty={<div className={emptyInline}>No activity yet.</div>}>
       <div className="pm-activity flex flex-col">
         {rows.map(({ ev, more }) => {
           // DD-041: one row per view is selected; a record open from Needs you is selected there.

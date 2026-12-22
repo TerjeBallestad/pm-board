@@ -1,139 +1,190 @@
-import { useEffect, useState } from 'react';
-import { Icon, ListRow } from '@terjeballestad/bob';
-import { ArrowLeft } from 'lucide-react';
-import { BoardProvider } from './BoardContext';
+import { useEffect, useMemo, useState } from 'react';
+import { BoardProvider, useBoardCtx } from './BoardContext';
 import { Detail } from './components/Detail';
-import { Sidebar, Topbar, VIEWS, type ViewName } from './components/Frame';
-import { QuickOpen } from './components/QuickOpen';
+import { Overview } from './frame/Overview';
+import { countOpen, IssuesPage, ProjectPage, ProjectsPage } from './frame/Pages';
+import { Search } from './frame/Search';
+import { ArchiveLink, Filter, Offline, PAGES, Panel, Sidebar, type PageName } from './frame/Shell';
+import { isReady, useBoards, type Ready } from './frame/store';
+import { boardName, plural } from './frame/rows';
 import { navigate, useLocation } from './router';
 import { notify } from './toast';
-import { useBoard, useTermIndex } from './useBoard';
-import { DirectorView } from './views/Director';
-import { ProjectView } from './views/Project';
-import { ActivityView, ArchiveView, DecisionsView, DocumentsView, GlossaryView, InboxView, PlansView, TicketsView } from './views/Lists';
+import { useTermIndex } from './useBoard';
+import { ActivityView, ArchiveView, DecisionsView, GlossaryView } from './views/Lists';
 
-const home = 'mx-auto my-15 max-w-[720px] px-4';
-const error_ = 'p-10 text-danger';
-
-const VIEW_NAMES = new Set<string>(VIEWS.map((v) => v.view));
+const PAGE_NAMES = new Set<string>([...PAGES.map((p) => p.page), 'archive', 'project']);
+/** DD-044 point 6: an old page's address goes to the page that replaced it. */
+const OLD: Record<string, PageName> = { tickets: 'issues', inbox: 'issues', documents: 'projects', plans: 'projects' };
+const LAST_BOARD = 'pm:last-board';
 
 /**
- * Routes: /                         the director view: every board (DD-043, TASK-045)
- *         /<board>/<view>           tickets, inbox, documents, plans, decisions, glossary, archive, activity
- *         /<board>/project/<id>     a project, ?mode=board for its kanban
- *         ...?open=<key>            a record's detail panel over any of these
+ * TASK-047 mockup of DD-044: one frame.
+ * Routes: /                        Home: the overview of every board
+ *         /<board>                 the same overview, for one board
+ *         /<board>/<page>          issues, projects, decisions, glossary, activity, archive
+ *         /<board>/project/<id>    one project
+ *         ...?open=<key>           a record's detail panel over any of these (&on=<board> on Home)
  */
 export function App() {
   const { path, params } = useLocation();
-  const [slug, a, b] = path.split('/').filter(Boolean);
+  const [slugPart, a, b] = path.split('/').filter(Boolean);
+  const slug = slugPart ? decodeURIComponent(slugPart) : null;
+  const { boards, error, live } = useBoards(slug);
+  const [searching, setSearching] = useState(false);
+  const [last, setLast] = useState(() => localStorage.getItem(LAST_BOARD));
+
   useEffect(() => {
-    // An unknown view: fall back to the board's tickets, keeping the slug.
-    if (slug && a && a !== 'project' && !VIEW_NAMES.has(a)) navigate(`/${slug}/tickets`, { replace: true });
-  }, [slug, a]);
-  if (!slug) return <DirectorView />;
-  let view: ViewName = 'tickets';
-  let projectId: string | undefined;
-  if (a === 'project' && b) {
-    view = 'project';
-    projectId = b;
-  } else if (a && VIEW_NAMES.has(a)) {
-    view = a as ViewName;
-  }
-  return (
-    <BoardPage
-      slug={decodeURIComponent(slug)}
-      view={view}
-      projectId={projectId}
-      mode={params.get('mode') === 'board' ? 'board' : 'map'}
-      openId={params.get('open')}
-    />
-  );
-}
-
-function BoardPage({
-  slug,
-  view,
-  projectId,
-  mode,
-  openId,
-}: {
-  slug: string;
-  view: ViewName;
-  projectId?: string;
-  mode: 'map' | 'board';
-  openId: string | null;
-}) {
-  const state = useBoard(slug);
-  const terms = useTermIndex(state.status === 'ready' ? state.board.items : undefined);
-  const [quickOpen, setQuickOpen] = useState(false);
-
+    if (!slug || !a) return;
+    if (a in OLD) navigate(`/${slug}/${OLD[a]}${window.location.search}`, { replace: true });
+    else if (!PAGE_NAMES.has(a) || (a === 'project' && !b)) navigate(`/${slug}`, { replace: true });
+  }, [slug, a, b]);
+  const known = !!slug && !!boards?.some((x) => x.summary.slug === slug);
+  useEffect(() => {
+    if (!slug || !known) return;
+    localStorage.setItem(LAST_BOARD, slug);
+    setLast(slug);
+  }, [slug, known]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setQuickOpen((o) => !o);
-      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') (e.preventDefault(), setSearching((o) => !o));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const page: PageName = !a ? 'overview' : ((OLD[a] ?? (PAGE_NAMES.has(a) ? a : 'overview')) as PageName);
+  const ready = useMemo(() => (boards ?? []).filter(isReady), [boards]);
+  const all = useMemo(() => ready.map((x) => x.board), [ready]);
+  const here = ready.find((x) => x.summary.slug === slug) ?? null;
+  const openId = params.get('open');
+  const failed = (boards ?? []).filter((x) => x.error);
+
   useEffect(() => {
-    if (state.status === 'ready') document.title = `${state.board.config.name || slug} · pm`;
-  }, [state, slug]);
+    document.title = here ? `${boardName(here.board)} · pm` : 'pm';
+  }, [here]);
 
-  if (state.status === 'loading') return <div className="p-10 text-muted">Loading {slug}…</div>;
-  if (state.status === 'missing')
-    return (
-      <div className={home}>
-        <div className={error_}>There is no board called “{slug}”.</div>
-        <ListRow id={<Icon icon={ArrowLeft} />} title="All boards" onClick={() => navigate('/')} />
-      </div>
+  const wait = error ? <p className="px-3 text-body text-danger">Could not load the boards: {error}</p> : !boards ? <p className="px-3 text-body text-muted">Loading…</p> : null;
+  let main: React.ReactNode;
+  if (here) {
+    main = <BoardPages key={slug} ready={here} page={page} projectId={b ? decodeURIComponent(b) : ''} openId={openId} live={live} find={params.get('find')} />;
+  } else if (slug) {
+    const bad = failed.find((x) => x.summary.slug === slug);
+    main = <Panel crumbs={[{ label: slug }]}>{wait ?? <p className="px-3 text-body text-danger">{bad ? `Could not load ${bad.summary.name}: ${bad.error}` : `There is no board called “${slug}”.`}</p>}</Panel>;
+  } else {
+    const on = params.get('on');
+    main = (
+      <>
+        <Panel crumbs={[{ label: 'Home' }]} aside={new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}>
+          {failed.map((x) => (
+            <p key={x.summary.slug} className="px-3 pb-2 text-body text-danger">{`Could not load ${x.summary.name}: ${x.error}`}</p>
+          ))}
+          {wait ?? <Overview ready={ready} scope={null} openKey={openId && on ? `${on}:${openId}` : null} />}
+        </Panel>
+        <HomeDetail ready={ready} on={on} openId={openId} />
+      </>
     );
-  if (state.status === 'error')
-    return (
-      <div className={home}>
-        <div className={error_}>
-          Could not load {slug}: {state.message}
-        </div>
+  }
+  return (
+    <>
+      <div className="pm-app surface-app">
+        <Sidebar boards={boards} slug={slug} expanded={slug ?? last} page={page} onSearch={() => setSearching(true)} />
+        {main}
       </div>
-    );
+      {searching && <Search boards={all} openBoard={here?.board ?? null} onClose={() => setSearching(false)} />}
+    </>
+  );
+}
 
-  const main = (() => {
-    switch (view) {
+/** A record opened from Home shows over Home, read from its own board. */
+function HomeDetail({ ready, on, openId }: { ready: Ready[]; on: string | null; openId: string | null }) {
+  // The board stays while the panel closes, so the record does not vanish before the panel does.
+  const [shown, setShown] = useState(on);
+  useEffect(() => {
+    if (on) setShown(on);
+  }, [on]);
+  const board = ready.find((x) => x.summary.slug === (on ?? shown))?.board;
+  const terms = useTermIndex(board?.items);
+  if (!board) return null;
+  return (
+    <BoardProvider board={board} terms={terms} live openId={on ? openId : null} toast={notify}>
+      <Detail id={on ? openId : null} />
+    </BoardProvider>
+  );
+}
+
+function BoardPages({ ready, page, projectId, openId, live, find }: { ready: Ready; page: PageName; projectId: string; openId: string | null; live: boolean; find: string | null }) {
+  const { board } = ready;
+  const terms = useTermIndex(board.items);
+  const home = { label: boardName(board), href: `/${board.slug}` };
+  const sprint = board.sprints.find((s) => s.id === projectId);
+  const n = (type: string) => board.items.filter((i) => i.type === type).length;
+  const off = live ? null : <Offline />;
+  const view = (() => {
+    switch (page) {
+      case 'issues':
+        return (
+          <Panel crumbs={[home, { label: 'Issues' }]} aside={`${countOpen(board)} open`} right={<>{off}<Filter page={page} what="issues" /><ArchiveLink slug={board.slug} /></>}>
+            <IssuesPage />
+          </Panel>
+        );
+      case 'projects':
+        return (
+          <Panel crumbs={[home, { label: 'Projects' }]} aside={`${board.sprints.filter((s) => s.status === 'active').length} active`} right={off}>
+            <ProjectsPage />
+          </Panel>
+        );
       case 'project':
-        return <ProjectView id={projectId!} mode={mode} />;
-      case 'inbox':
-        return <InboxView />;
-      case 'documents':
-        return <DocumentsView />;
-      case 'plans':
-        return <PlansView />;
+        return (
+          <Panel crumbs={[home, { label: 'Projects', href: `/${board.slug}/projects` }, { label: sprint?.name ?? projectId }]} right={off}>
+            <ProjectPage key={projectId} id={projectId} />
+          </Panel>
+        );
       case 'decisions':
-        return <DecisionsView />;
+        return (
+          <Panel crumbs={[home, { label: 'Decisions' }]} aside={n('decision')} right={<>{off}<Filter page={page} what="decisions" /></>}>
+            <DecisionsView />
+          </Panel>
+        );
       case 'glossary':
-        return <GlossaryView />;
-      case 'archive':
-        return <ArchiveView />;
+        return (
+          <Panel crumbs={[home, { label: 'Glossary' }]} aside={plural(n('term'), 'term')} right={<>{off}<Filter page={page} what="terms" /></>}>
+            <GlossaryView />
+          </Panel>
+        );
       case 'activity':
-        return <ActivityView />;
+        return (
+          <Panel crumbs={[home, { label: 'Activity' }]} right={off}>
+            <ActivityView showNeeds={false} />
+          </Panel>
+        );
+      case 'archive':
+        return (
+          <Panel crumbs={[home, { label: 'Issues', href: `/${board.slug}/issues` }, { label: 'Archive' }]} right={<>{off}<Filter page={page} what="the archive" /></>}>
+            <Find text={find} />
+            <ArchiveView />
+          </Panel>
+        );
       default:
-        return <TicketsView />;
+        return (
+          <Panel crumbs={[{ label: boardName(board) }]} right={off}>
+            <Overview ready={[ready]} scope={board} openKey={openId ? `${board.slug}:${openId}` : null} />
+          </Panel>
+        );
     }
   })();
   return (
-    <BoardProvider board={state.board} terms={terms} live={state.live} openId={openId} toast={notify}>
-      {/* DD-039: the frame is the darkest level; the content sits on a panel inset 8px, radius 12. */}
-      <div className="pm-app surface-app">
-        <Sidebar view={view} projectId={projectId} onQuickOpen={() => setQuickOpen(true)} />
-        {/* Its 1px edge is the card level, as in Terje's accepted set (TASK-035, Q9). */}
-        <main tabIndex={-1} className="pm-panel surface-panel outline-none my-(--panel-inset) mr-(--panel-inset) flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-(--bg-card)">
-          <Topbar view={view} projectId={projectId} mode={mode} />
-          <div className="pm-content flex-1 overflow-auto px-4 pt-4.5 pb-10">{main}</div>
-        </main>
-      </div>
+    <BoardProvider board={board} terms={terms} live={live} openId={openId} toast={notify}>
+      {view}
       <Detail id={openId} />
-      {quickOpen && <QuickOpen onClose={() => setQuickOpen(false)} />}
     </BoardProvider>
   );
+}
+
+/** ?find=<key> on the archive, from search: the archive filtered to that record. */
+function Find({ text }: { text: string | null }) {
+  const { setSearch } = useBoardCtx();
+  useEffect(() => {
+    if (text) setSearch(text);
+  }, [text, setSearch]);
+  return null;
 }

@@ -10,8 +10,8 @@ export type BoardState =
   | { status: 'error'; message: string }
   | { status: 'ready'; board: Board; live: boolean };
 
-const ENTITY_LIST = { item: 'items', design: 'designs', plan: 'plans', sprint: 'sprints' } as const;
-type Entity = keyof typeof ENTITY_LIST;
+export const ENTITY_LIST = { item: 'items', design: 'designs', plan: 'plans', sprint: 'sprints' } as const;
+export type Entity = keyof typeof ENTITY_LIST;
 
 export async function loadBoard(slug: string, signal: AbortSignal): Promise<Board> {
   const [config, items, designs, plans, sprints] = await Promise.all([
@@ -25,7 +25,7 @@ export async function loadBoard(slug: string, signal: AbortSignal): Promise<Boar
 }
 
 /** Replace or remove one record in its list, keeping the list's order. */
-function apply(board: Board, entity: Entity, id: string, record: Item | Design | Plan | Sprint | null): Board {
+export function apply(board: Board, entity: Entity, id: string, record: Item | Design | Plan | Sprint | null): Board {
   const key = ENTITY_LIST[entity];
   const list = board[key] as { id: string }[];
   const at = list.findIndex((x) => x.id === id);
