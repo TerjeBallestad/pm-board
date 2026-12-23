@@ -90,7 +90,7 @@ app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseRateLimiter();
+app.UseHeavyReads();
 
 app.MapGet(
     "/api/health",

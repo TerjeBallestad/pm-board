@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using PmBoard.Api.Boards;
@@ -128,5 +131,73 @@ public class HeavyReadTests(BoardFactory factory) : IClassFixture<BoardFactory>
         var list = await http.GetAsync($"/api/boards/{small}/plans");
         Assert.Equal(200, (int)list.StatusCode);
         foreach (var r in held) r.Dispose();
+    }
+
+    /// <summary>
+    /// The other way round: a client that sends the headers of a prompt and then its body slowly, or never.
+    /// It takes no place in HeavyReads before its body is here. Three of them stopped every list for 40 s.
+    /// </summary>
+    [Fact]
+    public async Task Clients_that_stop_sending_do_not_hold_back_the_others()
+    {
+        await using var app = factory.WithWebHostBuilder(_ => { });
+        app.UseKestrel(o => o.Listen(IPAddress.Loopback, 0));
+        app.StartServer();
+        var slug = await Board(app.Services);
+        var body = """{"entityType":"item","entityId":"SB-001"}""";
+        using var http = new HttpClient { BaseAddress = app.ClientOptions.BaseAddress, Timeout = TimeSpan.FromSeconds(3) };
+        // Shorter than the 5 s after which Kestrel itself ends a request whose body does not come.
+        async Task ListAnswers() => Assert.Equal(HttpStatusCode.OK, (await http.GetAsync($"/api/boards/{slug}/plans")).StatusCode);
+        async Task<TcpClient> Headers(int length)
+        {
+            var c = new TcpClient();
+            await c.ConnectAsync(IPAddress.Loopback, http.BaseAddress!.Port);
+            await c.GetStream().WriteAsync(Encoding.ASCII.GetBytes($"POST /api/boards/{slug}/context/prompt HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"));
+            return c;
+        }
+        var stalled = await Task.WhenAll(Enumerable.Range(0, HeavyReads.AtOnce * 2).Select(_ => Headers(body.Length)));
+        await Task.Delay(500); // the server has the headers
+        await ListAnswers();
+
+        // Half of them go away, and the others send the body after all: those get their prompt.
+        foreach (var c in stalled[..HeavyReads.AtOnce]) c.Dispose();
+        foreach (var c in stalled[HeavyReads.AtOnce..])
+        {
+            await c.GetStream().WriteAsync(Encoding.ASCII.GetBytes(body));
+            var answer = await new StreamReader(c.GetStream()).ReadToEndAsync();
+            Assert.StartsWith("HTTP/1.1 200", answer);
+            Assert.Contains("SB-001", answer);
+            c.Dispose();
+        }
+
+        // A refused body gives its answer and keeps no place.
+        for (var i = 0; i < HeavyReads.AtOnce * 2; i++)
+        {
+            var bad = await http.PostAsync($"/api/boards/{slug}/context/prompt", new StringContent("not JSON"));
+            Assert.Equal((HttpStatusCode.BadRequest, """{"error":"the body is not a JSON object"}"""), (bad.StatusCode, await bad.Content.ReadAsStringAsync()));
+            using var big = await Headers(HeavyReads.MaxBody + 1);
+            Assert.StartsWith("HTTP/1.1 413", await new StreamReader(big.GetStream()).ReadToEndAsync());
+        }
+        await ListAnswers();
+    }
+
+    /// <summary>Without this, only tools/memory-check.mjs sees that a route lost its limit.</summary>
+    [Theory]
+    [InlineData("POST", "context/prompt")]
+    [InlineData("GET", "items")]
+    [InlineData("GET", "items/archived")]
+    [InlineData("GET", "designs")]
+    [InlineData("GET", "plans")]
+    [InlineData("GET", "sprints")]
+    [InlineData("GET", "sprints/{key}")]
+    [InlineData("GET", "needs")]
+    [InlineData("GET", "triage")]
+    public void A_route_that_loads_a_list_or_a_board_waits_its_turn(string method, string path)
+    {
+        var route = Assert.Single(
+            factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>(),
+            e => e.RoutePattern.RawText?.TrimStart('/') == $"api/boards/{{slug}}/{path}" && e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains(method) == true
+        );
+        Assert.Equal(HeavyReads.Policy, route.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName);
     }
 }
