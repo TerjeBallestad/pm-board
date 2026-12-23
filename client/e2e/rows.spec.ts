@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { withQuestion } from './db';
+import { expectTooltip } from './tooltips';
 
 // TASK-042 (DD-043): glanceable list rows, as Linear's. A row shows its priority mark, its id, its
 // status shape and its title, then a chip for each piece of data it has (label, tasks, blocker,
@@ -160,6 +161,23 @@ test('Activity dates a resolved ticket by when it was done, not by a later patch
   const resolved = page.locator('.pm-activity .list-row', { has: page.locator('.pm-row-chip[data-chip="actor"]', { hasText: 'Resolved' }) });
   await expect(resolved).toHaveCount(2);
   expect(await ids(resolved)).toEqual(['SB-063', 'SB-004']);
+});
+
+test('Activity goes back 100 records, however many events the newest one has', async ({ page }) => {
+  // One busy issue with 40 comments, all newer than the 120 issues done one a day before them.
+  const at = (day: number, minute = 0) => new Date(Date.UTC(2099, 0, day, 0, minute)).toISOString();
+  const issue = (id: string, title: string, more: object) => ({ id, type: 'issue', title, blockedBy: [], createdAt: '2026-11-01T00:00:00.000Z', ...more });
+  await withItems(page, {}, [
+    issue('SB-700', 'Busy', { comments: Array.from({ length: 40 }, (_, i) => ({ id: `c${i}`, author: 'claude', text: `Note ${i}`, createdAt: at(200, i) })) }),
+    ...Array.from({ length: 120 }, (_, i) => issue(`SB-${701 + i}`, `Done ${i}`, { stage: 'done', open: false, column: 'done', doneAt: at(120 - i) })),
+  ]);
+  await page.goto(`${B}/activity`);
+  const rows = page.locator('.pm-activity .list-row');
+  await expect(rows).toHaveCount(100);
+  // Newest first: the busy one, then the newest 99 of the rest.
+  expect(await ids(rows)).toEqual(['SB-700', ...Array.from({ length: 99 }, (_, i) => `SB-${701 + i}`)]);
+  await rows.first().locator('.pm-row-hint').hover();
+  await expectTooltip(page, 'Note 39 · and 39 earlier events');
 });
 
 test('the kanban cards show the priority mark, on a project and on the issues', async ({ page }) => {

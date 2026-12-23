@@ -212,13 +212,7 @@ function activityText(ev: { verb: string; text: string }) {
 export function ActivityView() {
   const { board, open, openId } = useBoardCtx();
   const entity = (id: string) => board.items.find((i) => i.id === id) ?? board.plans.find((pl) => pl.id === id) ?? board.designs.find((d) => d.id === id);
-  // One row per record, at its newest event (the events come newest first).
-  const rows: { ev: ReturnType<typeof collectActivity>[number]; more: number }[] = [];
-  for (const ev of collectActivity(board)) {
-    const row = rows.find((r) => r.ev.refId === ev.refId);
-    if (row) row.more++;
-    else rows.push({ ev, more: 0 });
-  }
+  const rows = collectActivity(board);
   if (!rows.length) return <Empty>No activity yet.</Empty>;
   return (
     <div className={cx(list, 'pm-activity')} style={idWidth(rows.map((r) => r.ev.refId))}>

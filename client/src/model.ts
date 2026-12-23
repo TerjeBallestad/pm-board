@@ -131,7 +131,11 @@ export interface ActivityEvent {
   verb: string;
 }
 
-export function collectActivity(b: Board): ActivityEvent[] {
+/** How many records the Activity page goes back. */
+const ACTIVITY_ROWS = 100;
+
+/** The records with the newest events, each once, at its newest event, and how many it has before that one. */
+export function collectActivity(b: Board): { ev: ActivityEvent; more: number }[] {
   const events: ActivityEvent[] = [];
   const push = (refId: string, c: Comment) => {
     if (!c?.createdAt) return;
@@ -163,7 +167,14 @@ export function collectActivity(b: Board): ActivityEvent[] {
     }
   }
   events.sort((x, y) => (y.when || '').localeCompare(x.when || ''));
-  return events.slice(0, 30);
+  // The cap counts records, not events: one busy plan can have the last 30 events alone.
+  const rows = new Map<string, { ev: ActivityEvent; more: number }>();
+  for (const ev of events) {
+    const row = rows.get(ev.refId);
+    if (row) row.more++;
+    else rows.set(ev.refId, { ev, more: 0 });
+  }
+  return [...rows.values()].slice(0, ACTIVITY_ROWS);
 }
 
 export const NEEDS_UNKNOWN = 'What needs you could not load.';
