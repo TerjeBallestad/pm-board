@@ -23,6 +23,7 @@ import { itemKind, KindMark, sentence, type MarkKind } from './kinds';
 import { recordStatus, StatusMark } from './status';
 import { relativeTime } from '../time';
 import { Markdown } from './Markdown';
+import { useNarrow } from '../frame/narrow';
 
 const slideBody = 'pm-slide-body flex-1 overflow-y-auto px-8 pt-5.5 pb-10';
 const docTitle = 'mb-3.5 text-display';
@@ -45,7 +46,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 const TITLE_ID = 'pm-detail-title';
 
 /** What lies behind the panel: inert while it is open, so neither Tab nor a screen reader reaches it. */
-const behind = () => document.querySelectorAll<HTMLElement>('.pm-sidebar, .pm-panel, .pm-bar');
+const behind = () => document.querySelectorAll<HTMLElement>('.pm-app > .pm-sidebar, .pm-panel, .pm-bar');
 const setBehindInert = (on: boolean) => behind().forEach((el) => (el.inert = on));
 
 /**
@@ -71,6 +72,8 @@ function useFocusTrap(id: string, closing: boolean) {
   // opened from the URL or from ⌘K (focus is on the body then).
   const opener = useRef<HTMLElement | null>(null);
   const restored = useRef(false);
+  // Across 720px the sidebar and the phone's bar take each other's place: the new one is inert too.
+  const narrow = useNarrow();
   const shownId = useRef(id);
   shownId.current = id;
   useEffect(() => {
@@ -112,7 +115,7 @@ function useFocusTrap(id: string, closing: boolean) {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('focusin', onFocusIn);
     };
-  }, [closing]);
+  }, [closing, narrow]);
   // With reduced motion the panel goes at once, with no closing render: give focus back then.
   useEffect(
     () => () => {

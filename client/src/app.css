@@ -51,17 +51,6 @@
   overflow: hidden;
 }
 
-/* These rules are unlayered, so they win over the utilities on the same elements. */
-/* Under 720px the phone's rules, at the end of this file, take over from most of these. */
-@media (max-width: 720px) {
-  .pm-app { grid-template-columns: minmax(0, 1fr); }
-  .pm-sidebar { display: none; }
-  .pm-panel { margin-left: var(--panel-inset); }
-  .pm-topbar { padding: 0 12px; }
-  .pm-topbar-sub { display: none; }
-  .pm-slide-body { padding: 18px 16px 32px; }
-}
-
 /* ── Glyphs ────────────────────────────────────────────── */
 /* The task box's ✓ is drawn as an icon in a 14px box, not set as text, so its size is not one of
    Bob's text styles. */
@@ -206,17 +195,19 @@
 /* The project's head stays in view when its board scrolls sideways. */
 .pm-project-head { position: sticky; left: 0; max-width: 100%; }
 
-/* ── A phone: under 720px (CAP-041) ────────────────────── */
+/* ── A phone: 720px or less (CAP-041) ──────────────────── */
 /* The same query as frame/narrow.ts. The page takes the whole width, with the bar under it, and
-   everything a finger taps is 40px or more. */
-@media (width < 720px) {
+   everything a finger taps is 40px or more. These rules are unlayered, so they win over the
+   utilities on the same elements. */
+@media (max-width: 720px) {
   /* The window's height without the browser's own bars, which 100vh counts in. */
-  .pm-app { height: 100dvh; grid-template-rows: minmax(0, 1fr) auto; }
+  .pm-app { height: 100dvh; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   .pm-panel { margin: 0; border: 0; border-radius: 0; }
   .pm-content { padding: 8px 8px 24px; overscroll-behavior: contain; }
 
   /* Where Terje is: the last name gives way first, so the board's name stays whole. */
   .pm-topbar { padding: 0 16px; }
+  .pm-topbar-sub { display: none; }
   .pm-crumb { flex-shrink: 1; }
   .pm-crumb:not(:has(> button)) { flex-shrink: 9999; min-width: 64px; }
   .pm-crumb > button { min-width: 0; min-height: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -231,7 +222,7 @@
   }
   .pm-sheet > .modal-header { margin: 0; padding-left: 8px; }
   .pm-sheet .modal-close { width: 44px; height: 44px; }
-  .pm-sheet .pm-sidebar { display: flex; padding: 0; overflow: visible; }
+  .pm-sheet .pm-sidebar { padding: 0; overflow: visible; }
   .pm-sheet .nav-row { min-height: 44px; }
   .pm-sheet .section-label { margin-top: 8px; }
 
@@ -262,7 +253,9 @@
   .pm-content:has(> .pm-board) { scroll-snap-type: x mandatory; scroll-padding-inline: 8px; }
   .pm-board-col { flex: none; width: calc(100vw - 48px); min-width: 0; max-width: none; scroll-snap-align: start; scroll-snap-stop: always; }
   .pm-board-strip { width: 40px; }
-  .pm-board > :last-child { scroll-snap-align: end; }
+  /* Empty columns before the first one with cards, and after the last, are in reach at the ends. */
+  .pm-board > :first-child { scroll-snap-align: start; }
+  .pm-board > .pm-board-strip:last-child { scroll-snap-align: end; }
   .pm-board-head { top: -8px; height: 40px; }
   .pm-board-more { min-height: 44px; }
   .pm-project-head .btn { height: 40px; }
@@ -281,7 +274,7 @@
   .pm-slide-head .icon-btn { width: 40px; }
   .pm-slide-sub { order: 1; flex-basis: 100%; }
   /* A long path or command breaks, and does not widen the record. */
-  .pm-slide-body { overscroll-behavior: contain; overflow-wrap: anywhere; }
+  .pm-slide-body { padding: 18px 16px 32px; overscroll-behavior: contain; overflow-wrap: anywhere; }
   .pm-slide-body summary { min-height: 40px; align-content: center; }
   .pm-meta-row .text-muted { flex-shrink: 0; }
   .pm-ref-chip { min-width: 40px; min-height: 40px; padding: 0 10px; }

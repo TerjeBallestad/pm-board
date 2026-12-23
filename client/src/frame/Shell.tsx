@@ -9,10 +9,11 @@ import { Archive, BookOpen, Box, ChevronRight, History, House, Layers, Menu, Sca
 import { useBoardCtx } from '../BoardContext';
 import { cx } from '../classes';
 import { NEEDS_UNKNOWN, needsYou } from '../model';
-import { navigate } from '../router';
+import { navigate, useLocation } from '../router';
 import type { Boards } from '../useBoards';
 import { useNarrow } from './narrow';
 import type { PageName } from './routes';
+import { isSearchKey } from './Search';
 import { isQuiet } from './work';
 
 const PAGES: { page: PageName; label: string; icon: IconComponent; quiet?: boolean }[] = [
@@ -106,28 +107,40 @@ export function Sidebar({ boards, slug, expanded, page, onSearch, onChoose }: Si
 /**
  * The phone's way to every page: a bar where the thumb is. Menu opens the sidebar as a sheet from the
  * bottom, and Search is one tap. Bob's Modal holds the keyboard: focus goes into the sheet and back
- * to the button, and Escape and a tap outside close it.
+ * to the button, and Escape and a tap outside close it. So does every move to another place, such as
+ * the browser's Back.
  */
 export function PhoneBar({ onSearch, ...sidebar }: Omit<SidebarProps, 'onChoose'>) {
+  const { path, params } = useLocation();
+  const place = `${path}?${params.get('open') ?? ''}`;
   const [open, setOpen] = useState(false);
+  const [at, setAt] = useState(place);
+  if (at !== place) (setAt(place), setOpen(false));
   const menu = useRef<HTMLButtonElement>(null);
   const close = () => setOpen(false);
   // The sheet lets go of focus before the search opens, so the search gives it back to Menu.
-  const search = () => {
+  const leave = () => {
     flushSync(close);
     menu.current?.focus();
-    onSearch();
   };
+  // ⌘K is App's, and the search would open under the sheet: this runs first, and App's after it.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => isSearchKey(e) && leave();
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [open]);
+  // Safari does not focus a button on a tap, and focus goes back to what had it: the button takes it.
   return (
     <div className="pm-bar">
-      <Button ref={menu} variant="ghost" icon={Menu} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      <Button ref={menu} variant="ghost" icon={Menu} aria-haspopup="dialog" aria-expanded={open} onClick={(e) => (e.currentTarget.focus(), setOpen(true))}>
         Menu
       </Button>
-      <Button variant="ghost" icon={Search} aria-haspopup="dialog" onClick={onSearch}>
+      <Button variant="ghost" icon={Search} aria-haspopup="dialog" onClick={(e) => (e.currentTarget.focus(), onSearch())}>
         Search
       </Button>
       <Modal title="Menu" className="pm-sheet" open={open} onClose={close}>
-        <Sidebar {...sidebar} onChoose={close} onSearch={search} />
+        <Sidebar {...sidebar} onChoose={close} onSearch={() => (leave(), onSearch())} />
       </Modal>
     </div>
   );
@@ -170,10 +183,10 @@ export function Panel({ crumbs, aside, live, right, children }: { live?: boolean
   );
 }
 
-/** The filter of a long list (Issues, Decisions, Glossary). It narrows this page; Search finds. */
-export function Filter({ page, what }: { page: PageName; what: string }) {
+/** The filter of a long list (Issues, Decisions, Glossary). It narrows this page; Search finds.
+ *  App's Filtered clears it on another page: this one is drawn again when a phone turns. */
+export function Filter({ what }: { what: string }) {
   const { search, setSearch } = useBoardCtx();
-  useEffect(() => () => setSearch(''), [page, setSearch]);
   return <SearchInput placeholder={`Filter ${what}`} value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setSearch('')} className="w-50" />;
 }
 

@@ -7,7 +7,7 @@ import { Overview } from './frame/Overview';
 import { IssuesPage, ProjectPage, ProjectsPage } from './frame/Pages';
 import { parse, redirect, type PageName } from './frame/routes';
 import { plural } from './frame/rows';
-import { Search } from './frame/Search';
+import { isSearchKey, Search } from './frame/Search';
 import { useNarrow } from './frame/narrow';
 import { ArchiveLink, Filter, Panel, PhoneBar, Sidebar } from './frame/Shell';
 import { boardName, findEntity, openIssues, type Board } from './model';
@@ -49,7 +49,7 @@ export function App() {
   }, [slug, known]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') (e.preventDefault(), setSearching((s) => (s === null ? '' : null)));
+      if (isSearchKey(e)) (e.preventDefault(), setSearching((s) => (s === null ? '' : null)));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -177,7 +177,7 @@ function BoardPages({ board, live, page, projectId, openId, find }: { board: Boa
   const layout = useLayout(page);
   const home = { label: boardName(board), href: `/${board.slug}` };
   const n = (type: string) => board.items.filter((i) => i.type === type).length;
-  const filter = (what: string) => <Filter page={page} what={what} />;
+  const filter = (what: string) => <Filter what={what} />;
   const view = (() => {
     switch (page) {
       case 'issues':
@@ -234,7 +234,6 @@ function BoardPages({ board, live, page, projectId, openId, find }: { board: Boa
       case 'archive':
         return (
           <Panel live={live} crumbs={[home, { label: 'Issues', href: `/${board.slug}/issues` }, { label: 'Archive' }]} right={filter('the archive')}>
-            <Find text={find} />
             <ArchiveView />
           </Panel>
         );
@@ -248,17 +247,20 @@ function BoardPages({ board, live, page, projectId, openId, find }: { board: Boa
   })();
   return (
     <BoardProvider board={board} terms={terms} openId={openId} toast={notify}>
+      <Filtered page={page} find={page === 'archive' ? find : null} />
       {view}
       <Detail id={openId} />
     </BoardProvider>
   );
 }
 
-/** ?find=<key> on the archive, from search: the archive filtered to that record. */
-function Find({ text }: { text: string | null }) {
+/** The filter belongs to its page: another page starts without it. ?find=<key> on the archive, from
+ *  search, starts it filtered to that record. */
+function Filtered({ page, find }: { page: PageName; find: string | null }) {
   const { setSearch } = useBoardCtx();
+  useEffect(() => () => setSearch(''), [page, setSearch]);
   useEffect(() => {
-    if (text) setSearch(text);
-  }, [text, setSearch]);
+    if (find) setSearch(find);
+  }, [find, setSearch]);
   return null;
 }

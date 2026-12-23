@@ -123,6 +123,9 @@ function useDialogKeys(onClose: () => void) {
   return { ref, leave: () => (left.current = true) };
 }
 
+/** ⌘K, or Ctrl K. */
+export const isSearchKey = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k';
+
 /** `start` is what it searches for when it opens. */
 export function Search({ boards, openBoard, start = '', onClose }: { boards: Board[]; openBoard: Board | null; start?: string; onClose: () => void }) {
   const [q, setQ] = useState(start);

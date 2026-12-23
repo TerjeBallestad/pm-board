@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-// A phone (CAP-041): under 720px a bar at the bottom opens the one sidebar (DD-044) as a sheet, the
+// A phone (CAP-041): at 720px or less a bar at the bottom opens the one sidebar (DD-044) as a sheet, the
 // top bar always says where Terje is, and no page scrolls sideways but the kanban.
 //
 // ## Verified red-green: 2026-12-23 — each break alone, and what it failed. The reach test: no Menu
@@ -9,6 +9,10 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 //   no overflow-wrap in a record; no table rules; a table that is not its own scroller; a record over
 //   the top bar. The kanban test: no scroll snap. The sheet tests: no focus back to Menu before the
 //   search; a backdrop that lets the wheel through; a width that is read once.
+//   The review's fixes, 23 Dec, also each alone: the sheet open after Back; ⌘K that leaves it open; the
+//   filter cleared when its field goes, and never cleared; inert set once, and without the bar; no snap
+//   at the first empty column; 720px left out of narrow.ts, and out of app.css; no 16px rule; a scrim
+//   that starts under the top bar. In WebKit only (run by hand): a Menu button that takes no focus.
 
 const B = '/e2e';
 const PAGES: [name: string, path: string][] = [['Issues', '/issues'], ['Projects', '/projects'], ['Decisions', '/decisions'], ['Glossary', '/glossary'], ['Activity', '/activity']];
@@ -149,6 +153,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 740 }
   });
 }
 
+/** Focus, or a tap, reaches it. */
+const inert = (l: Locator) => l.evaluate((el) => !!el.closest('[inert]'));
+
 test.describe('the sheet', () => {
   test.use({ viewport: { width: 390, height: 600 }, hasTouch: true });
 
@@ -187,6 +194,41 @@ test.describe('the sheet', () => {
     await row(page, 'Search').tap();
     await expect(sheet(page)).toHaveCount(0);
     await expect(page.locator('.pm-qo-input')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.pm-qo')).toHaveCount(0);
+    await expect(bar(page, 'Menu')).toBeFocused();
+  });
+
+  test('Back closes it, also when Back opens a record', async ({ page }) => {
+    await page.goto(`${B}/decisions`);
+    await page.goto(`${B}/issues`);
+    await page.locator('.pm-content .list-row', { hasText: 'SB-001' }).tap();
+    const record = page.locator('.pm-slide:not([data-closing])');
+    await record.getByRole('button', { name: 'Close', exact: true }).tap();
+    await expect(page.locator('.pm-slide')).toHaveCount(0);
+    await bar(page, 'Menu').tap();
+    await expect(sheet(page)).toBeVisible();
+    await page.goBack();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(record).toBeFocused();
+    // The menu works again after it, and a plain Back closes it too.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.pm-slide')).toHaveCount(0);
+    await choose(page, 'Glossary');
+    await bar(page, 'Menu').tap();
+    await expect(sheet(page)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/issues/);
+    await expect(sheet(page)).toHaveCount(0);
+  });
+
+  test('⌘K over it closes it and opens the search', async ({ page }) => {
+    await page.goto(`${B}/issues`);
+    await bar(page, 'Menu').tap();
+    await expect(sheet(page)).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(page.locator('.pm-qo-input')).toBeFocused();
+    await expect(sheet(page)).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.locator('.pm-qo')).toHaveCount(0);
     await expect(bar(page, 'Menu')).toBeFocused();
@@ -231,5 +273,86 @@ test.describe('the sheet', () => {
     await expect(page.locator('.pm-bar')).toHaveCount(0);
     await expect(page.locator('.pm-app > .pm-sidebar')).toBeVisible();
     await expect(page.locator('.pm-topbar .search')).toBeVisible();
+  });
+});
+
+test.describe('across 720px', () => {
+  const phone = { width: 390, height: 844 };
+  const wide = { width: 844, height: 390 };
+  test.use({ viewport: phone, hasTouch: true });
+
+  test('720px is a phone, and 721px is not', async ({ page }) => {
+    await page.setViewportSize({ width: 720, height: 800 });
+    await page.goto(`${B}/issues`);
+    await expect(page.locator('.pm-app > .pm-sidebar')).toHaveCount(0);
+    await choose(page, 'Decisions');
+    await expectPlace(page, 'E2E Board', 'Decisions');
+    // The page has the whole width: the style and the script agree where a phone ends.
+    expect((await page.locator('.pm-panel').boundingBox())!.width).toBe(720);
+    await page.setViewportSize({ width: 721, height: 800 });
+    await expect(page.locator('.pm-bar')).toHaveCount(0);
+    await expect(page.locator('.pm-app > .pm-sidebar')).toBeVisible();
+    await expect(page.locator('.pm-panel')).toHaveCSS('border-radius', '12px');
+  });
+
+  test('the filter stays when the width changes, and goes with its page', async ({ page }) => {
+    const field = page.locator('.pm-panel .search');
+    const rows = page.locator('.pm-content .list-row');
+    for (const [path, text] of [['/issues', 'Blocked'], ['/archive?find=SB-009', 'SB-009']]) {
+      await page.setViewportSize(phone);
+      await page.goto(B + path);
+      if (!path.includes('find')) await field.fill(text);
+      for (const size of [phone, wide, phone]) {
+        await page.setViewportSize(size);
+        await expect(page.locator('.pm-bar')).toHaveCount(size === phone ? 1 : 0);
+        await expect(field, path).toHaveValue(text);
+        await expect(rows, path).toHaveCount(1);
+      }
+    }
+    await choose(page, 'Decisions');
+    await expect(field).toHaveValue('');
+    await field.fill('round');
+    await choose(page, 'Issues');
+    await expect(field).toHaveValue('');
+  });
+
+  test('behind a record the bar and the sidebar are inert, whichever shows', async ({ page }) => {
+    await page.goto(`${B}/issues?open=SB-001`);
+    await expect(page.locator('.pm-slide')).toBeFocused();
+    expect(await inert(bar(page, 'Menu'))).toBe(true);
+    await page.setViewportSize(wide);
+    await expect(page.locator('.pm-app > .pm-sidebar')).toBeVisible();
+    await expect.poll(() => inert(page.locator('.pm-app > .pm-sidebar'))).toBe(true);
+    await page.setViewportSize(phone);
+    await expect.poll(() => inert(page.locator('.pm-bar'))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.pm-slide')).toHaveCount(0);
+    expect(await inert(bar(page, 'Menu'))).toBe(false);
+    await expect(bar(page, 'Menu')).toBeInViewport({ ratio: 1 });
+  });
+
+  test('the fields have 16px text, so iOS does not zoom into them', async ({ page }) => {
+    await page.goto(`${B}/issues`);
+    await expect(page.locator('.pm-tools .search')).toHaveCSS('font-size', '16px');
+    await bar(page, 'Search').tap();
+    await expect(page.locator('.pm-qo-input')).toHaveCSS('font-size', '16px');
+  });
+
+  test('the kanban starts at its first column, also when that one is empty', async ({ page }) => {
+    // Only Ready and Blocked have issues: Inbox and Exploring are empty, and come first.
+    await page.route('**/api/boards/e2e/items?derived=true', async (route) => {
+      const items = await (await route.fetch()).json();
+      await route.fulfill({ json: items.map((i: { column?: string }, n: number) => (i.column ? { ...i, column: n % 2 ? 'ready' : 'blocked' } : i)) });
+    });
+    await page.goto(`${B}/issues?view=board`);
+    const board = page.locator('.pm-board');
+    const first = page.locator('.pm-board > :first-child');
+    await expect(first).toHaveClass(/pm-board-strip/);
+    // To the end, and back.
+    for (const by of [2000, -2000]) {
+      await board.evaluate((el, left) => el.scrollBy({ left }), by);
+      await page.waitForTimeout(300);
+    }
+    await expect(first).toBeInViewport({ ratio: 1 });
   });
 });
