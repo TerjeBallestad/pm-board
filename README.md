@@ -46,11 +46,16 @@ The tests start their own Postgres through Testcontainers, so Docker must run. W
 
 ## Import a 0.x board
 
+Every board is on the server now, and no repo has a 0.x board. The folders to import come from
+[pm-data](https://github.com/TerjeBallestad/pm-data), the private repo that the export pushes to
+(see Export to pm-data): to restore a board, or to test with real ones.
+
 ```sh
+git clone https://github.com/TerjeBallestad/pm-data ~/pm-data
 cd tools && npm install
-node export-v0.mjs ~/dev/time-turtle > time-turtle.json        # reads a copy, never the repo
+node export-v0.mjs ~/pm-data/makron > makron.json        # reads a copy, never the folder itself
 cd ../server && ConnectionStrings__pmboard='...' \
-  dotnet run --project src/PmBoard.Api -- import ../tools/time-turtle.json
+  dotnet run --project src/PmBoard.Api -- import ../tools/makron.json
 ```
 
 Each dump is one board and one transaction. A board that exists is refused. The report next to
@@ -60,12 +65,14 @@ are in `server/docs/data-model.md`.
 To check the read API against 0.x on a real board, with a server running that imported it:
 
 ```sh
-node tools/compare-read.mjs ~/dev/time-turtle time-turtle http://localhost:5055 time-turtle.json.report.json
+node tools/compare-read.mjs ~/pm-data/makron makron http://localhost:5055 tools/makron.json.report.json
 ```
 
 It asks 0.x (the 0.x code on a temp copy) and 1.x every read route, item by item, and compares the
 answers as data. It also compares next-task for every plan and the prompt of every record. The
-importer's own changes from the report are allowed.
+importer's own changes from the report are allowed. This proves that the importer and the reads agree
+with 0.x's code on real data. The folders are 1.x's own export, so it says nothing about a 0.x board
+that never was on the server.
 
 To check the write API against 0.x, with a Postgres it may add a board to:
 
@@ -200,7 +207,7 @@ and never writes into a folder that exists.
 
 Every request that is not a GET or HEAD needs `Authorization: Bearer <token>` (DD-003, DD-020).
 Without one, or with a wrong or revoked one, it gets 401 with `{"error": "..."}`. Reads need no
-token, so the read-only dashboard works as before. Two POST routes change nothing and need no token
+token: the dashboard only reads. Two POST routes change nothing and need no token
 either: `context/prompt` and `glossary/match`.
 
 Give each machine its own token, so you can revoke one without the others. The real tokens come

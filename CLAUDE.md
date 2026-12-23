@@ -12,10 +12,11 @@ Never use "project" for a board.
 ## The contract is 0.x
 
 pm-board-cli (~/dev/pm-board-cli, the 0.x line) defines what 1.x must do. `lib/dispatch.js`
-ROUTE_TABLE lists every route, `api/*.js` holds each handler, `dashboard/app.js` holds the
-dashboard's logic. Read the 0.x code before you build its 1.x side, and match it. Change a 0.x
-behaviour only with a DD that says why. The CLI's output is the exception: since pm 1.1 its
-contract is tools/fixtures/cli-expected (DD-024).
+ROUTE_TABLE lists every route, `api/*.js` holds each handler. Read the 0.x code before you build its
+1.x side, and match it. Change a 0.x behaviour only with a DD that says why: DD-043 (triage and
+derived states), DD-044 (the dashboard, and closed is not open) and DD-045 (routes deleted) are such
+changes. The CLI's output is the exception: since pm 1.1 its contract is
+tools/fixtures/cli-expected (DD-024).
 
 ## Layout
 
@@ -72,8 +73,10 @@ node tools/memory-check.mjs
 ```
 
 When you touch the read side (routes, V0Json, the importer), also run the golden check against the
-real boards: export each board, import into a scratch Postgres, start the server, then
-`node tools/compare-read.mjs ~/dev/<repo> <slug> http://localhost:5055 <dump>.report.json`.
+real boards. No repo has a 0.x board now: take them from a clone of the private repo pm-data, the
+server's own export. Dump each folder with export-v0.mjs, import the dumps into a scratch Postgres,
+start the server on it, then
+`node tools/compare-read.mjs <pm-data>/<slug> <slug> http://localhost:5055 <dump>.report.json`.
 Every board must print `no differences`. See README.md for the commands.
 
 The CLI's output changes only with a DD that says why (DD-024). Run `compare-cli.mjs --update`,

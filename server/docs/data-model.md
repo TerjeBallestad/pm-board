@@ -188,8 +188,8 @@ Users and tokens are not per board: a token writes to every board (DD-003, DD-02
 
 ## Triage, questions and derived states (DD-043)
 
-DD-043 makes the dashboard a director view over a board that triage keeps small. The server holds
-the facts; triage holds the rules (cli/triage/TRIAGE.md).
+DD-043 keeps a board small through triage, and DD-044 makes the dashboard one overview of it, for
+every board or for one. The server holds the facts; triage holds the rules (cli/triage/TRIAGE.md).
 
 - **A capture is not a record.** `captures` is a board's triage heap: an agent's finding in its
   own words, with where it came from. No read of the board's records shows it, and it notifies no
@@ -287,14 +287,14 @@ way. Every other field goes into `fields` with its 0.x name and value, so nothin
 | `plans/*.json` | `plan` | id, title, stage, sprintId, createdAt, updatedAt | sddId, context |
 | a plan's `tasks[]` | `task` | id, title, status, blockedBy; `parent_id` and `position` from the plan | description, steps, verification, passes |
 | `sprints/*.json` | `sprint` | id, name as title, status, body, createdAt | problemStatement, completedAt |
-| `milestones/*.json` | `milestone` | id, title, status | shippedDate, phases |
+| `milestones/*.json` (no route reads them; the export writes them back) | `milestone` | id, title, status | shippedDate, phases |
 | `comments[]` | comments, `kind = comment` | id as legacy_id, author, text, createdAt | |
 | a task's `progressNotes[]` | comments, `kind = progress` | text, timestamp as created_at | |
 | `pm.config.json` | boards.config | stages, entityTypes, commands, knowledgeBase, templates, frontend | |
 
 Not imported: `meta.json` (its counters are replaced by `id_counters`), `port`, `dataDir`,
-`autoCommit` and `autoSync` from the config, and the `*.tests.json` files next to items and
-designs, which the 0.x store never reads either.
+`autoCommit` and `autoSync` from the config. The `*.tests.json` files next to decisions and designs go
+into `fields.tests` of their record, as 0.x merges them when it reads (DD-019).
 
 After an import, each `id_counters` row is one more than the highest number with that prefix in
 the board, counting live, archived and skipped records.
@@ -330,7 +330,10 @@ and 1.x copies them:
 - `context/prompt` takes the records that it builds text from in key order, the order of 0.x's
   sorted file names.
 
-What 1.x does differently on purpose is in DD-016 to DD-019, and DD-030 (the body guard).
+What 1.x does differently on purpose is in DD-016 to DD-020, DD-030 (the body guard), DD-043 (triage
+and derived states), DD-044 (closed is not open) and DD-045 (the routes that are gone: `suggest`,
+`explore` and `items` of a project, `items/archive/sweep`, `context/review`, a plan's `context`, the
+milestones, and the event stream of one board).
 
 ### Known differences from 0.x output
 
