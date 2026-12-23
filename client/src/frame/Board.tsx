@@ -90,7 +90,7 @@ export function Kanban({ entries, inProject, filtered }: { entries: Entry[]; inP
                 <EntryCard key={e.item ? e.item.id : e.task.id} e={e} column={c} when={when} inProject={inProject} />
               ))}
               {older > 0 && (
-                <button type="button" className={cx(plainButton, hoverRow, 'px-3 py-2 text-body text-muted hover:text-primary')} onClick={() => setExtra(extra + MORE)}>
+                <button type="button" className={cx(plainButton, hoverRow, 'pm-board-more px-3 py-2 text-body text-muted hover:text-primary')} onClick={() => setExtra(extra + MORE)}>
                   {`${older} more`}
                 </button>
               )}

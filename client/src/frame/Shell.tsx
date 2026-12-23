@@ -1,14 +1,17 @@
 // The one frame (DD-044). The sidebar is the same on every page: Home, Search, then the boards. The
 // open board shows its pages under its name. Going Home keeps the last board open, so nothing in the
-// sidebar moves; only the selection does.
-import { useEffect, type ReactNode } from 'react';
-import { Icon, IconButton, NavRow, SearchInput, SectionLabel, StatusDot, Tooltip, type IconComponent } from '@terjeballestad/bob';
-import { Archive, BookOpen, Box, ChevronRight, History, House, Layers, Scale, Search, Ticket } from 'lucide-react';
+// sidebar moves; only the selection does. A phone has no room beside the page: a bar at the bottom
+// opens the same sidebar as a sheet (CAP-041).
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { Button, Icon, IconButton, Modal, NavRow, SearchInput, SectionLabel, StatusDot, Tooltip, type IconComponent } from '@terjeballestad/bob';
+import { Archive, BookOpen, Box, ChevronRight, History, House, Layers, Menu, Scale, Search, Ticket } from 'lucide-react';
 import { useBoardCtx } from '../BoardContext';
 import { cx } from '../classes';
 import { NEEDS_UNKNOWN, needsYou } from '../model';
 import { navigate } from '../router';
 import type { Boards } from '../useBoards';
+import { useNarrow } from './narrow';
 import type { PageName } from './routes';
 import { isQuiet } from './work';
 
@@ -33,11 +36,25 @@ function NavItem({ hint, children }: { hint: string | null; children: React.Reac
   );
 }
 
-export function Sidebar({ boards, slug, expanded, page, onSearch }: { boards: Boards['boards']; slug: string | null; expanded: string | null; page: PageName; onSearch: () => void }) {
+interface SidebarProps {
+  boards: Boards['boards'];
+  slug: string | null;
+  expanded: string | null;
+  page: PageName;
+  onSearch: () => void;
+  /** A page was chosen, also the one that shows already: the phone's sheet closes. */
+  onChoose?: () => void;
+}
+
+export function Sidebar({ boards, slug, expanded, page, onSearch, onChoose }: SidebarProps) {
+  const go = (to: string) => {
+    navigate(to);
+    onChoose?.();
+  };
   return (
     <aside className="pm-sidebar flex flex-col overflow-y-auto px-2.5 py-3.5">
       <nav className="flex flex-col gap-px" aria-label="pm">
-        <NavRow label="Home" icon={House} active={!slug} onClick={() => navigate('/')} />
+        <NavRow label="Home" icon={House} active={!slug} onClick={() => go('/')} />
         <Tooltip label="Search" keys={['⌘', 'K']} placement="right">
           <NavRow label="Search" icon={Search} onClick={onSearch} />
         </Tooltip>
@@ -61,7 +78,7 @@ export function Sidebar({ boards, slug, expanded, page, onSearch }: { boards: Bo
                   active={slug === s.slug && page === 'overview'}
                   className={cx('pm-board-row', quiet && !open && 'pm-board-quiet')}
                   aria-expanded={open}
-                  onClick={() => navigate(`/${s.slug}`)}
+                  onClick={() => go(`/${s.slug}`)}
                 />
               </NavItem>
               {open && (
@@ -73,7 +90,7 @@ export function Sidebar({ boards, slug, expanded, page, onSearch }: { boards: Bo
                       icon={p.icon}
                       className={cx('pm-page-row', p.quiet && 'pm-board-quiet')}
                       active={slug === s.slug && (page === p.page || (page === 'project' && p.page === 'projects') || (page === 'archive' && p.page === 'issues'))}
-                      onClick={() => navigate(`/${s.slug}/${p.page}`)}
+                      onClick={() => go(`/${s.slug}/${p.page}`)}
                     />
                   ))}
                 </div>
@@ -86,16 +103,48 @@ export function Sidebar({ boards, slug, expanded, page, onSearch }: { boards: Bo
   );
 }
 
-/** The content panel: a top bar that says where you are, then the page. `live` is false when a board
+/**
+ * The phone's way to every page: a bar where the thumb is. Menu opens the sidebar as a sheet from the
+ * bottom, and Search is one tap. Bob's Modal holds the keyboard: focus goes into the sheet and back
+ * to the button, and Escape and a tap outside close it.
+ */
+export function PhoneBar({ onSearch, ...sidebar }: Omit<SidebarProps, 'onChoose'>) {
+  const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLButtonElement>(null);
+  const close = () => setOpen(false);
+  // The sheet lets go of focus before the search opens, so the search gives it back to Menu.
+  const search = () => {
+    flushSync(close);
+    menu.current?.focus();
+    onSearch();
+  };
+  return (
+    <div className="pm-bar">
+      <Button ref={menu} variant="ghost" icon={Menu} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+        Menu
+      </Button>
+      <Button variant="ghost" icon={Search} aria-haspopup="dialog" onClick={onSearch}>
+        Search
+      </Button>
+      <Modal title="Menu" className="pm-sheet" open={open} onClose={close}>
+        <Sidebar {...sidebar} onChoose={close} onSearch={search} />
+      </Modal>
+    </div>
+  );
+}
+
+/** The content panel: a top bar that says where you are, then the page. On a phone the page's own
+ *  controls (`right`) are the first line of the page, so the place has the top bar. `live` is false when a board
  *  it shows is not up to date; the top bar says so then, and only then. */
 export function Panel({ crumbs, aside, live, right, children }: { live?: boolean; crumbs: { label: string; href?: string }[]; aside?: ReactNode; right?: ReactNode; children: ReactNode }) {
+  const narrow = useNarrow();
   return (
     <main tabIndex={-1} data-live={live} className="pm-panel surface-panel outline-none my-(--panel-inset) mr-(--panel-inset) flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-(--bg-card)">
       <header className="pm-topbar flex h-(--topbar-h) shrink-0 items-center gap-1.5 border-b border-(--bg-card) px-5">
         {crumbs.map((c, i) => {
           const last = i === crumbs.length - 1;
           return (
-            <span key={i} className={cx('flex min-w-0 items-center gap-1.5', !last && 'shrink-0')}>
+            <span key={i} className={cx('pm-crumb flex min-w-0 items-center gap-1.5', !last && 'shrink-0')}>
               {i > 0 && <Icon icon={ChevronRight} className="shrink-0 text-muted" />}
               {last ? (
                 <span className="truncate text-heading">{c.label}</span>
@@ -110,10 +159,13 @@ export function Panel({ crumbs, aside, live, right, children }: { live?: boolean
         {aside && <span className="pm-topbar-sub ml-1.5 whitespace-nowrap text-body text-muted">{aside}</span>}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {live === false && <Offline />}
-          {right}
+          {!narrow && right}
         </div>
       </header>
-      <div className="pm-content flex-1 overflow-auto px-4 pt-4 pb-10">{children}</div>
+      <div className="pm-content flex-1 overflow-auto px-4 pt-4 pb-10">
+        {narrow && right && <div className="pm-tools">{right}</div>}
+        {children}
+      </div>
     </main>
   );
 }

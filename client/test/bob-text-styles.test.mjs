@@ -127,8 +127,9 @@ test('no class string sets a font-* class other than font-mono next to a text st
 });
 
 test('app.css sets type only through @apply of one Bob text style per rule', () => {
-  // The one exception: the task box's check is a glyph, sized as an icon.
-  const GLYPHS = new Set(['.pm-task-box']);
+  // Two exceptions: the task box's check is a glyph, sized as an icon; and a phone's fields are 16px,
+  // the smallest size iOS does not zoom into, which is not one of Bob's steps (CAP-041).
+  const GLYPHS = new Set(['.pm-task-box', '.pm-tools > .search, .pm-qo-input']);
   const found = [];
   for (const [selector, body] of cssRules()) {
     const own = body.match(/(?:^|;)\s*(?:font-size|font-weight|line-height|letter-spacing|font-family|font)\s*:[^;]*/g) ?? [];

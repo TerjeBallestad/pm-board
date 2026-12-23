@@ -52,6 +52,7 @@
 }
 
 /* These rules are unlayered, so they win over the utilities on the same elements. */
+/* Under 720px the phone's rules, at the end of this file, take over from most of these. */
 @media (max-width: 720px) {
   .pm-app { grid-template-columns: minmax(0, 1fr); }
   .pm-sidebar { display: none; }
@@ -204,3 +205,103 @@
 @container pm-column (max-width: 215px) { .pm-card-label { display: none; } }
 /* The project's head stays in view when its board scrolls sideways. */
 .pm-project-head { position: sticky; left: 0; max-width: 100%; }
+
+/* ── A phone: under 720px (CAP-041) ────────────────────── */
+/* The same query as frame/narrow.ts. The page takes the whole width, with the bar under it, and
+   everything a finger taps is 40px or more. */
+@media (width < 720px) {
+  /* The window's height without the browser's own bars, which 100vh counts in. */
+  .pm-app { height: 100dvh; grid-template-rows: minmax(0, 1fr) auto; }
+  .pm-panel { margin: 0; border: 0; border-radius: 0; }
+  .pm-content { padding: 8px 8px 24px; overscroll-behavior: contain; }
+
+  /* Where Terje is: the last name gives way first, so the board's name stays whole. */
+  .pm-topbar { padding: 0 16px; }
+  .pm-crumb { flex-shrink: 1; }
+  .pm-crumb:not(:has(> button)) { flex-shrink: 9999; min-width: 64px; }
+  .pm-crumb > button { min-width: 0; min-height: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* The bar, and the sidebar as a sheet over it. */
+  .pm-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 8px; border-top: 1px solid var(--bg-card); }
+  .pm-bar > .btn { height: 44px; }
+  .modal:has(> .pm-sheet) { align-items: flex-end; padding-top: 0; }
+  .pm-sheet {
+    width: 100%; max-height: 92dvh; padding: 4px 8px 12px; overscroll-behavior: contain;
+    border-width: 1px 0 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+  .pm-sheet > .modal-header { margin: 0; padding-left: 8px; }
+  .pm-sheet .modal-close { width: 44px; height: 44px; }
+  .pm-sheet .pm-sidebar { display: flex; padding: 0; overflow: visible; }
+  .pm-sheet .nav-row { min-height: 44px; }
+  .pm-sheet .section-label { margin-top: 8px; }
+
+  /* The page's filter and layout, on its first line. It stays when a kanban scrolls sideways. */
+  .pm-tools { position: sticky; left: 0; display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .pm-tools > .search { flex: 1 1 0; min-width: 0; width: auto; height: 40px; }
+  .pm-tools .seg { height: 42px; }
+  .pm-tools .icon-btn { width: 40px; height: 40px; }
+
+  /* A row has two lines, as a card: what it is, then its title over the full width. */
+  .pm-rows .list-row { flex-wrap: wrap; align-content: center; gap: 4px 8px; min-height: 56px; padding: 8px; }
+  /* The empty priority slot keeps ids in line with a title beside them. Here the title is under them. */
+  .pm-rows .list-row-status:has(> span[aria-hidden]:empty) { display: none; }
+  .pm-rows .list-row-title { order: 1; flex: 1 0 100%; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .pm-rows .pm-project-row .list-row-title { display: block; }
+  .pm-rows .list-row-meta { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
+  .pm-rows .pm-more-row { min-height: 44px; padding-left: 8px; }
+  .pm-rows .list-row.pm-row-indent, .pm-rows .pm-more-row.pm-row-indent { padding-left: 24px; }
+  .pm-group { height: 44px; }
+  .pm-group-fold { opacity: 1; }
+  /* The first line has room for the label where no board chip stands. */
+  .pm-row-chips:not(:has([data-chip='board'])) .pm-row-chip[data-chip='label'] { display: inline-flex; }
+
+  .pm-dd-row { flex-wrap: wrap; align-content: center; gap: 4px 8px; min-height: 56px; padding: 8px; }
+  .pm-dd-title { order: 1; flex: 1 0 100%; }
+
+  /* The kanban, one column at a time, with the edge of the next one in view. */
+  .pm-content:has(> .pm-board) { scroll-snap-type: x mandatory; scroll-padding-inline: 8px; }
+  .pm-board-col { flex: none; width: calc(100vw - 48px); min-width: 0; max-width: none; scroll-snap-align: start; scroll-snap-stop: always; }
+  .pm-board-strip { width: 40px; }
+  .pm-board > :last-child { scroll-snap-align: end; }
+  .pm-board-head { top: -8px; height: 40px; }
+  .pm-board-more { min-height: 44px; }
+  .pm-project-head .btn { height: 40px; }
+  /* On Issues each column scrolls by itself, so a short column is not empty after a long one. */
+  .pm-content:has(> .pm-tools + .pm-board) { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+  .pm-tools + .pm-board { flex: 1; min-height: 0; margin: 0 -8px; padding: 0 8px; align-items: stretch; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: 8px; }
+  .pm-tools + .pm-board > .pm-board-col { overflow-y: auto; padding-bottom: 16px; }
+  .pm-tools + .pm-board .pm-board-head { top: 0; }
+
+  /* A record covers the page and the bar, and leaves the top bar: it says where Terje is, and a tap
+     on it closes the record, so the scrim does not dim it. */
+  .pm-scrim { background: linear-gradient(transparent var(--topbar-h), var(--bg-scrim) var(--topbar-h)); }
+  .pm-slide { width: 100%; margin: var(--topbar-h) 0 0; border-width: 1px 0 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
+  .pm-slide-head { padding: 4px 8px 4px 16px; }
+  .pm-slide-head .btn { height: 40px; }
+  .pm-slide-head .icon-btn { width: 40px; }
+  .pm-slide-sub { order: 1; flex-basis: 100%; }
+  /* A long path or command breaks, and does not widen the record. */
+  .pm-slide-body { overscroll-behavior: contain; overflow-wrap: anywhere; }
+  .pm-slide-body summary { min-height: 40px; align-content: center; }
+  .pm-meta-row .text-muted { flex-shrink: 0; }
+  .pm-ref-chip { min-width: 40px; min-height: 40px; padding: 0 10px; }
+  .pm-task-line { flex-wrap: wrap; min-height: 44px; }
+  .pm-task-name { flex-basis: calc(100% - 40px); }
+  /* A wide table scrolls inside itself. Its cells keep whole words: `anywhere` (.md) lets a column
+     shrink to one letter. */
+  .md table { display: block; overflow-x: auto; }
+  .md th, .md td { min-width: 96px; overflow-wrap: break-word; }
+
+  /* The search, at the top, over the keyboard. */
+  .pm-qo-scrim { padding-top: 8px; }
+  .pm-qo { position: relative; width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .pm-qo-input { padding-right: 56px; }
+  .pm-qo-close { position: absolute; top: 4px; right: 4px; width: 40px; height: 40px; }
+  .pm-qo-row { flex-wrap: wrap; align-content: center; gap: 4px 8px; min-height: 56px; padding: 8px; }
+  .pm-qo-title { order: 1; flex: 1 0 100%; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .pm-qo-title + span { margin-left: auto; }
+
+  /* BOB GAP: iOS zooms the page into a field with text under 16px, and then it scrolls sideways.
+     Bob's steps are 15 and 18px. */
+  .pm-tools > .search, .pm-qo-input { font-size: 16px; }
+}

@@ -45,7 +45,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 const TITLE_ID = 'pm-detail-title';
 
 /** What lies behind the panel: inert while it is open, so neither Tab nor a screen reader reaches it. */
-const behind = () => document.querySelectorAll<HTMLElement>('.pm-sidebar, .pm-panel');
+const behind = () => document.querySelectorAll<HTMLElement>('.pm-sidebar, .pm-panel, .pm-bar');
 const setBehindInert = (on: boolean) => behind().forEach((el) => (el.inert = on));
 
 /**
@@ -223,7 +223,7 @@ function Header({
     }
   };
   return (
-    <div className="flex min-h-(--topbar-h) flex-wrap items-center gap-2.5 border-b border-subtle px-6 py-1.5">
+    <div className="pm-slide-head flex min-h-(--topbar-h) flex-wrap items-center gap-2.5 border-b border-subtle px-6 py-1.5">
       <span className="flex items-center gap-2">
         <KindMark kind={kind} />
         <span className="pm-detail-id font-mono text-id text-muted">{id}</span>
@@ -231,7 +231,7 @@ function Header({
       <Chip tone="neutral">{sentence(chip)}</Chip>
       {/* Over Home the panel says which board the record is on: boards share ids. */}
       {window.location.pathname === '/' && <span className="pm-detail-board text-body text-secondary">{boardName(board)}</span>}
-      {sub && <span className={dimText}>{sub}</span>}
+      {sub && <span className={cx('pm-slide-sub', dimText)}>{sub}</span>}
       <div className="ml-auto flex items-center gap-1.5">
         {cmd && (
           // DD-042: Lucide's play in Button's 14px icon slot (the SB-028 map's Start).
@@ -274,7 +274,7 @@ function RefChips({ label, ids, done }: { label: string; ids: string[]; done?: (
       {ids.map((rid) => {
         const isDone = done?.(rid) ?? false;
         return (
-          <button key={rid} className={cx(waitChip, 'inline-flex items-center gap-1.5', isDone && 'bg-transparent text-muted')} onClick={() => open(rid)}>
+          <button key={rid} className={cx(waitChip, 'pm-ref-chip inline-flex items-center gap-1.5', isDone && 'bg-transparent text-muted')} onClick={() => open(rid)}>
             {rid}
             {isDone && <Icon icon={Check} label="Done" />}
           </button>
@@ -470,7 +470,7 @@ function PlanDetail({ p }: { p: Plan }) {
           const steps = Array.isArray(t.steps) ? t.steps.map((s, j) => `${j + 1}. ${s}`).join('\n') : t.steps;
           return (
             <div key={key} className="border-b border-subtle">
-              <button className={cx(plainButton, 'flex w-full items-center gap-2.5 px-0.5 py-2.25')} onClick={() => setOpenTask(isOpen ? null : key)}>
+              <button className={cx(plainButton, 'pm-task-line flex w-full items-center gap-2.5 px-0.5 py-2.25')} onClick={() => setOpenTask(isOpen ? null : key)}>
                 <span
                   className={cx(
                     'pm-task-box inline-flex size-3.5 shrink-0 items-center justify-center rounded-sm border',
@@ -479,7 +479,7 @@ function PlanDetail({ p }: { p: Plan }) {
                 >
                   {t.passes ? '✓' : ''}
                 </span>
-                <span className="min-w-0 flex-1 text-body">{t.title || `Task ${i + 1}`}</span>
+                <span className="pm-task-name min-w-0 flex-1 text-body">{t.title || `Task ${i + 1}`}</span>
                 <span className={cx('shrink-0 rounded-kbd px-1.5 py-px font-mono text-tiny', TASK_STATUS[t.status || 'pending'] ?? TASK_STATUS.pending)}>{t.status || 'pending'}</span>
                 {(t.blockedBy || []).length > 0 && <IconText icon={Ban} label="Blocked by" className={monoDim}>{(t.blockedBy || []).join(', ')}</IconText>}
               </button>

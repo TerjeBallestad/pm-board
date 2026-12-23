@@ -2,8 +2,8 @@
 // archive, and puts the open board's results first. Open records come before done ones, and done
 // ones before the archive.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Icon } from '@terjeballestad/bob';
-import { Box } from 'lucide-react';
+import { Icon, IconButton } from '@terjeballestad/bob';
+import { Box, X } from 'lucide-react';
 import { api, type Item } from '../api';
 import { itemKind, KindMark, sentence, type MarkKind } from '../components/kinds';
 import { rowTitle } from '../components/RowParts';
@@ -12,6 +12,7 @@ import { cx } from '../classes';
 import { boardName, displayTitle, isOpen, type Board } from '../model';
 import { navigate } from '../router';
 import { shortTime } from '../time';
+import { useNarrow } from './narrow';
 import { projectHref, shortTask } from './rows';
 import { newest, newestNote, planMoved } from './work';
 
@@ -126,6 +127,7 @@ function useDialogKeys(onClose: () => void) {
 export function Search({ boards, openBoard, start = '', onClose }: { boards: Board[]; openBoard: Board | null; start?: string; onClose: () => void }) {
   const [q, setQ] = useState(start);
   const keys = useDialogKeys(onClose);
+  const narrow = useNarrow();
   const [sel, setSel] = useState(0);
   const archives = useArchives(boards);
   const failed = boards.filter((b) => archives.get(b.slug) === null);
@@ -172,7 +174,7 @@ export function Search({ boards, openBoard, start = '', onClose }: { boards: Boa
   };
   let at = -1;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-scrim pt-[10vh]" onClick={onClose}>
+    <div className="pm-qo-scrim fixed inset-0 z-50 flex items-start justify-center bg-scrim pt-[10vh]" onClick={onClose}>
       <div ref={keys.ref} role="dialog" aria-modal="true" aria-label="Search" className="pm-qo surface-floating flex max-h-[72vh] w-[min(760px,calc(100vw-32px))] flex-col overflow-hidden rounded-xl border border-strong shadow-floating motion-safe:animate-modal-in" onClick={(e) => e.stopPropagation()}>
         <input
           autoFocus
@@ -187,6 +189,8 @@ export function Search({ boards, openBoard, start = '', onClose }: { boards: Boa
             else if (e.key === 'Enter' && flat[sel]) choose(flat[sel]);
           }}
         />
+        {/* A phone has no Escape, and the box leaves little beside it to tap. */}
+        {narrow && <IconButton aria-label="Close" icon={X} className="pm-qo-close" onClick={onClose} />}
         <div className="overflow-y-auto p-1.5" ref={box}>
           {query && failed.map((b) => <div key={b.slug} className="pm-archive-failed px-3 py-2 text-body text-danger">{`The archive of ${boardName(b)} could not load.`}</div>)}
           {!flat.length && <div className="px-3 py-3 text-body text-muted">{searching ? 'Searching the archive…' : 'No record matches.'}</div>}
@@ -204,7 +208,7 @@ export function Search({ boards, openBoard, start = '', onClose }: { boards: Boa
                     {h.kind && <span className="sr-only">{sentence(h.kind)}</span>}
                     <span className="w-21 shrink-0 font-mono text-id text-muted">{h.id}</span>
                     <StatusMark status={h.status} />
-                    <span className="min-w-0 flex-1 truncate text-item">{h.title}</span>
+                    <span className="pm-qo-title min-w-0 flex-1 truncate text-item">{h.title}</span>
                     {h.tier === 2 && <span className="shrink-0 text-caption text-muted">Archived</span>}
                     {g.showBoard && <span className="max-w-36 shrink-0 truncate text-caption text-muted">{boardName(h.board)}</span>}
                     <span className="w-8 shrink-0 text-right font-mono text-tiny text-muted">{shortTime(h.when)}</span>

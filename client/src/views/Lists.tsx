@@ -75,12 +75,12 @@ export function DecisionsView() {
   const row = (d: Item, faded: boolean) => (
     <button
       key={d.id}
-      className={cx(plainButton, hoverRow, 'flex min-h-(--row-h) w-full items-center gap-3 px-3', faded && 'opacity-72', openId === d.id && 'list-row-selected')}
+      className={cx(plainButton, hoverRow, 'pm-dd-row flex min-h-(--row-h) w-full items-center gap-3 px-3', faded && 'opacity-72', openId === d.id && 'list-row-selected')}
       aria-current={openId === d.id || undefined}
       onClick={() => open(d.id)}
     >
       <span className={ddId}>{d.id}</span>
-      <span className="flex-1 text-base text-secondary">{displayTitle(d)}</span>
+      <span className="pm-dd-title flex-1 text-base text-secondary">{displayTitle(d)}</span>
       <span className={age}>{shortTime(d.updatedAt || d.createdAt)}</span>
     </button>
   );

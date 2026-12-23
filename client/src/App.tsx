@@ -8,7 +8,8 @@ import { IssuesPage, ProjectPage, ProjectsPage } from './frame/Pages';
 import { parse, redirect, type PageName } from './frame/routes';
 import { plural } from './frame/rows';
 import { Search } from './frame/Search';
-import { ArchiveLink, Filter, Panel, Sidebar } from './frame/Shell';
+import { useNarrow } from './frame/narrow';
+import { ArchiveLink, Filter, Panel, PhoneBar, Sidebar } from './frame/Shell';
 import { boardName, findEntity, openIssues, type Board } from './model';
 import { navigate, useLocation, withOpen } from './router';
 import { notify } from './toast';
@@ -37,6 +38,7 @@ export function App() {
   const { boards, open, error } = useBoards(slug);
   // What the search opens with, or null while it is closed.
   const [searching, setSearching] = useState<string | null>(null);
+  const narrow = useNarrow();
   const [last, setLast] = useState(() => localStorage.getItem(LAST_BOARD));
 
   const known = open?.status === 'ready';
@@ -71,10 +73,11 @@ export function App() {
   }, [renamed, there]);
 
   const openId = params.get('open');
+  const sidebar = { boards, slug, expanded: slug ?? last, page, onSearch: () => setSearching('') };
   return (
     <>
       <div className="pm-app surface-app">
-        <Sidebar boards={boards} slug={slug} expanded={slug ?? last} page={page} onSearch={() => setSearching('')} />
+        {!narrow && <Sidebar {...sidebar} />}
         {moved ? null : !slug || !open ? (
           <Home boards={boards} error={error} openId={openId} on={params.get('on')} onSearch={setSearching} />
         ) : open.status === 'ready' ? (
@@ -82,6 +85,7 @@ export function App() {
         ) : (
           <NoBoard slug={slug} name={boards?.find((x) => x.summary.slug === slug)?.summary.name ?? slug} state={open} />
         )}
+        {narrow && <PhoneBar {...sidebar} />}
       </div>
       {searching !== null && <Search start={searching} boards={all} openBoard={open?.status === 'ready' ? open.board : null} onClose={() => setSearching(null)} />}
     </>
