@@ -59,12 +59,13 @@ public static class SprintWrites
         {
             fields["completedAt"] = V0Json.Time(w.Now);
             // Completing a project closes its open items. 0.x sets doneAt but not updatedAt, and keeps claims.
-            var open = await w.Db.Records.FromSql(
+            // 0.x also made a closed item done; closed is not open anywhere (DD-044, point 7).
+            var items = await w.Db.Records.FromSql(
                     $"SELECT * FROM records WHERE board_id = {w.Board.Id} AND kind = 'item' AND sprint_key = {key} AND archived_at IS NULL AND stage IS DISTINCT FROM 'done' FOR UPDATE"
                 )
                 .AsAsyncEnumerable()
                 .ToListAsync();
-            foreach (var item in open)
+            foreach (var item in items.Where(BoardFacts.IsOpen))
             {
                 item.Stage = "done";
                 item.DoneAt = w.Now;

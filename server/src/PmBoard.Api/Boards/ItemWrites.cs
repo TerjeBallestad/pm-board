@@ -163,7 +163,7 @@ public static class ItemWrites
         // With no assignee, the token's user, where 0.x refused (DD-020).
         JsonNode? assignee = Js.Truthy(w.Body["assignee"]) ? w.Body["assignee"] : w.UserName;
         if (!Js.Truthy(assignee)) return Write.Error(400, "assignee required");
-        if (r.Stage == "done") return Write.Error(409, $"{r.Key} is already done");
+        if (!BoardFacts.IsOpen(r)) return Write.Error(409, $"{r.Key} is already {r.Stage}");
         // Refuse when someone else holds a live claim. Your own claim is refreshed; an expired one is free.
         if (w.Cfg.ClaimLive(r, w.Now) && r.Assignee != Js.Text(assignee))
         {

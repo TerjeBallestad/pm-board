@@ -217,7 +217,9 @@ every board or for one. The server holds the facts; triage holds the rules (cli/
 - **Closed is not open, anywhere (DD-044).** `BoardFacts.IsOpen` is the one rule: an item, design or
   plan is open unless it is archived or its stage is done or closed. A task is open unless its
   status is done. A project is open until its status is completed, so a planned one is open. The
-  frontier uses the rule too: 0.x put a closed item on it and let a closed blocker block.
+  frontier uses the rule too: 0.x put a closed item on it and let a closed blocker block. So do the
+  writes: a closed item cannot be claimed, a new design does not move it to `sdd`, and completing its
+  project does not make it done. 0.x did all three.
 - **The dashboard shows these facts and has no rules of its own (DD-044).** Reads add them only when
   asked (`?derived=true`), so a plain read keeps the 0.x shape. Every item, design, plan and project
   gets `open`. An item gets `state`, `plan` (the open plan that carries it, below), `exploring`, `needsYou`, `questions` and

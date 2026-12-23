@@ -33,11 +33,12 @@ public static class DesignWrites
         var itemIds = Js.Truthy(b["itemIds"]) ? b["itemIds"]!.DeepClone() : new JsonArray();
         Write.SetFields(r, new JsonObject { ["itemIds"] = itemIds });
 
-        // Linked items that are not done move to the sdd stage.
+        // Linked items that are open move to the sdd stage. 0.x moved a closed one too, which opened it
+        // again; closed is not open anywhere (DD-044, point 7).
         foreach (var itemKey in (itemIds as JsonArray ?? []).Where(x => x?.GetValueKind() == JsonValueKind.String).Select(x => (string)x!))
         {
             var item = await w.Lock(RecordKind.Item, itemKey);
-            if (item is not null && item.Stage != "done")
+            if (item is not null && BoardFacts.IsOpen(item))
             {
                 item.Stage = "sdd";
                 item.UpdatedAt = w.Now;

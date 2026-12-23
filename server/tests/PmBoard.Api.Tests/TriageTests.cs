@@ -423,6 +423,39 @@ public class TriageTests(BoardFactory factory) : IClassFixture<BoardFactory>, IA
         Assert.Contains("SB-006 is not an open item", (string)pick.Body!["error"]!);
     }
 
+    /// <summary>
+    /// The write side uses the same rule (CAP-035). Each write here also takes an open item, so the
+    /// test sees that the write still does its work.
+    /// </summary>
+    [Fact]
+    public async Task No_write_takes_a_closed_item_for_an_open_one()
+    {
+        var slug = await Board(
+            """
+            ,
+            { "id": "SB-006", "type": "issue", "title": "Given up", "stage": "closed", "sprintId": "SPRINT-001" },
+            { "id": "SB-007", "type": "issue", "title": "Still open", "stage": "inbox", "sprintId": "SPRINT-001" }
+            """
+        );
+        async Task<JsonNode> Item(string key) => (await Get($"/api/boards/{slug}/items/{key}")).Body!;
+        var before = (await Item("SB-006")).ToJsonString();
+
+        var claim = await Post($"/api/boards/{slug}/items/SB-006/claim", new { assignee = "a" });
+        Assert.Equal(HttpStatusCode.Conflict, claim.Status);
+        Assert.Equal("SB-006 is already closed", (string)claim.Body!["error"]!);
+        Assert.Equal("SB-004 is already done", (string)(await Post($"/api/boards/{slug}/items/SB-004/claim", new { assignee = "a" })).Body!["error"]!);
+        Assert.Equal(HttpStatusCode.OK, (await Post($"/api/boards/{slug}/items/SB-007/claim", new { assignee = "a" })).Status);
+        Assert.Equal(before, (await Item("SB-006")).ToJsonString());
+
+        Assert.Equal(HttpStatusCode.Created, (await Post($"/api/boards/{slug}/designs", new { title = "Design", itemIds = new[] { "SB-006", "SB-007" } })).Status);
+        Assert.Equal("sdd", (string)(await Item("SB-007"))["stage"]!);
+        Assert.Equal(before, (await Item("SB-006")).ToJsonString());
+
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Patch, $"/api/boards/{slug}/sprints/SPRINT-001", new { status = "completed" })).Status);
+        Assert.Equal("done", (string)(await Item("SB-007"))["stage"]!);
+        Assert.Equal(before, (await Item("SB-006")).ToJsonString());
+    }
+
     [Fact]
     public async Task An_urgent_decision_needs_nobody_unless_there_is_a_question_on_it()
     {
