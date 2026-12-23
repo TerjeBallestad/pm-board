@@ -15,7 +15,8 @@ public static class ContextRoutes
     public static void MapContextRoutes(this RouteGroupBuilder g)
     {
         g.MapPost("/context/prompt", (string slug, HttpRequest req, BoardDb db) => Write.Run(req, db, slug, Prompt))
-            .AllowAnonymous(); // changes nothing: a read (DD-020)
+            .AllowAnonymous() // changes nothing: a read (DD-020)
+            .RequireRateLimiting(HeavyReads.Policy); // it loads the whole board
     }
 
     private static async Task<IResult> Prompt(Write w)

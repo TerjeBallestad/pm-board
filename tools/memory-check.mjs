@@ -2,7 +2,7 @@
 // Does the server live within its memory limit? It runs the published server in a container with the
 // cluster's limit (384 MiB, homelab k8s/pm-board/deployment.yaml) on generated boards the size of the
 // real ones, and loads it as the dashboard's Home does: every list of every board at once, then three
-// Homes at once. It fails when a read fails, the server dies, or its memory goes over MAX_MIB.
+// Homes at once with ten `pm prompt` calls between them. It fails when a read fails, the server dies, or its memory goes over MAX_MIB.
 // On 22 Dec 2026 26d0b93 went live with every other check green, and was killed for its memory.
 //
 //   node tools/memory-check.mjs            needs Docker and the .NET SDK, and nothing else
@@ -13,7 +13,7 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 const LIMIT_MIB = 384;
-// Below the limit with room to spare: the server took 200 to 230 when this was written.
+// Below the limit with room to spare: the server took 255 to 275 with the prompts.
 const MAX_MIB = 300;
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -65,16 +65,21 @@ const BOARDS = [['big', 1], ['mid', 0.35], ['small-a', 0.15], ['small-b', 0.15],
 /** What the dashboard reads for each board (client/src/useBoards.ts, loadBoard). */
 const READS = ['config', 'items?derived=true', 'designs?derived=true', 'plans?derived=true', 'sprints?derived=true', 'needs'];
 const agent = new http.Agent({ keepAlive: true });
-const read = (base, path) =>
+/** One request, a POST when it has a body: null, or what went wrong. */
+const read = (base, path, body) =>
   new Promise((done) => {
     http
-      .get(base + path, { agent, headers: { 'Accept-Encoding': 'br' } }, (res) => {
+      .request(base + path, { agent, method: body ? 'POST' : 'GET', headers: { 'Accept-Encoding': 'br' } }, (res) => {
         res.resume();
         res.on('end', () => done(res.statusCode === 200 ? null : `${path}: HTTP ${res.statusCode}`));
         res.on('error', (e) => done(`${path}: ${e.message}`));
       })
-      .on('error', (e) => done(`${path}: ${e.message}`));
+      .on('error', (e) => done(`${path}: ${e.message}`))
+      .end(body);
   });
+/** What `pm prompt` asks for. Each one loads its whole board (Boards/ContextRoutes.cs). */
+const PROMPTS = [['item', 'SB-001'], ['plan', 'PLAN-001'], ['sdd', 'SDD-001']].map(([entityType, entityId]) => JSON.stringify({ entityType, entityId }));
+const PROMPTS_AT_ONCE = 10;
 
 const started = [];
 let failed = true;
@@ -109,7 +114,8 @@ try {
   const times = [];
   for (const homes of [1, 1, 1, 1, 1, 3, 3, 3, 3, 3]) {
     const t = Date.now();
-    const answers = await Promise.all(Array.from({ length: homes }, () => paths.map((p) => read(base, p))).flat());
+    const prompts = homes === 1 ? [] : Array.from({ length: PROMPTS_AT_ONCE }, (_, i) => read(base, '/api/boards/big/context/prompt', PROMPTS[i % PROMPTS.length]));
+    const answers = await Promise.all([...prompts, ...Array.from({ length: homes }, () => paths.map((p) => read(base, p))).flat()]);
     errors.push(...answers.filter(Boolean));
     if (homes === 1) times.push(Date.now() - t);
   }
